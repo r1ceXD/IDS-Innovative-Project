@@ -1,0 +1,7 @@
+2026-10-15 17:38:17,607 - INFO - ===== Starting the Setup Process =====
+2026-10-15 17:38:17,607 - INFO - Cloning repository from https://github.com/Ate329/IDS.git into C:\ids_project\IDS...
+2026-10-15 17:38:20,974 - INFO - Repository cloned successfully.
+2026-10-15 17:38:21,040 - INFO - Using Python interpreter at C:\msys64\mingw32\bin\python.EXE
+2026-10-15 17:38:21,040 - INFO - Creating virtual environment...
+2026-10-15 17:38:26,342 - INFO - Virtual environment created successfully.
+2026-10-15 17:38:26,345 - ERROR - pip not found in the virtual environment.

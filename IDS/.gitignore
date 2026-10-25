@@ -1,0 +1,12 @@
+*.pyc
+ids_log.txt
+traffic_data.csv
+db.sqlite3
+.venv/
+__pycache__/
+migrations/
+build/
+*.spec
+setup.log
+KDDTrain+-combined.csv
+IDS/
