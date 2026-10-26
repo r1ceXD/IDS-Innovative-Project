@@ -23,5 +23,7 @@ urlpatterns = [
     path('api/set-interface/', views.set_interface, name='set_interface'),
     path('api/get-current-interface/', views.get_current_interface, name='get_current_interface'),
     path('api/get-email-settings/', views.get_email_settings, name='get_email_settings'),
-    path('api/update-email-settings/', views.update_email_settings, name='update_email_settings')
+    path('api/update-email-settings/', views.update_email_settings, name='update_email_settings'),
+    # Detailed Investigation Function
+    path('investigation/', views.investigation_detail, name='investigation_detail')
 ]

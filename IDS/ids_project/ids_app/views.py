@@ -394,3 +394,26 @@ def toggle_ids(request):
         error_message = f"Error toggling IDS: {str(e)}"
         logger.error(f"{error_message}\n{traceback.format_exc()}")
         return JsonResponse({'error': "An internal error has occurred. Please try again later."}, status=500)
+
+    
+# Detailed Investigation Function
+# Temporary sample data for testing
+def investigation_detail(request):
+    packet = {
+        'id': 1,
+        'source_ip': '192.168.1.10',
+        'destination_ip': '192.168.1.20',
+        'protocol': 'TCP',
+        'service': 'HTTP',
+        'duration': 2.5,
+        'src_bytes': 1024,
+        'dst_bytes': 2048,
+        'classification': 'Anomaly',
+        'severity': 'HIGH',
+        'confidence': 0.92,
+        'timestamp': '2026-10-26 10:30:00',
+    }
+
+    return render(request, 'ids_app/investigation_detail.html', {
+        'packet': packet
+    })
