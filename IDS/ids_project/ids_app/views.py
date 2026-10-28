@@ -374,8 +374,9 @@ def toggle_ids(request):
                 ids_instance = IntrusionDetectionSystem(
                     os.path.join(MODELS_DIR, "NSL-KDD-RF-model.joblib"),
                     os.path.join(MODELS_DIR, "feature_names.pkl"),
-                    detect_internal=settings.detect_internal
-                )
+                interface="Wi-Fi",
+                detect_internal=settings.detect_internal
+            )
             if not ids_thread or not ids_thread.is_alive():
                 ids_thread = threading.Thread(
                     target=ids_instance.start_detection)
@@ -395,25 +396,14 @@ def toggle_ids(request):
         logger.error(f"{error_message}\n{traceback.format_exc()}")
         return JsonResponse({'error': "An internal error has occurred. Please try again later."}, status=500)
 
-    
 # Detailed Investigation Function
-# Temporary sample data for testing
-def investigation_detail(request):
-    packet = {
-        'id': 1,
-        'source_ip': '192.168.1.10',
-        'destination_ip': '192.168.1.20',
-        'protocol': 'TCP',
-        'service': 'HTTP',
-        'duration': 2.5,
-        'src_bytes': 1024,
-        'dst_bytes': 2048,
-        'classification': 'Anomaly',
-        'severity': 'HIGH',
-        'confidence': 0.92,
-        'timestamp': '2026-10-26 10:30:00',
-    }
+def investigation_detail(request, packet_id):
+    from django.shortcuts import get_object_or_404
+    from .models import AnomalyPacket
+
+    packet = get_object_or_404(AnomalyPacket, id=packet_id)
 
     return render(request, 'ids_app/investigation_detail.html', {
-        'packet': packet
+        'packet': packet,
+        'classification': 'Anomaly',
     })

@@ -16,9 +16,9 @@ import psutil
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 import csv
-import os 
+import os
 import traceback
-from .models import EmailSettings
+from .models import EmailSettings, NormalPacket, AnomalyPacket
 from django.core.exceptions import ObjectDoesNotExist
 
 # Absolute paths for important files
@@ -64,7 +64,7 @@ class IntrusionDetectionSystem:
         self.packet_count_peroid = 0
         self.normal_count_period = 0
         self.anomaly_count_period = 0
-        
+
         try:
             self.email_settings = EmailSettings.objects.get(pk=1)
         except ObjectDoesNotExist:
@@ -84,7 +84,7 @@ class IntrusionDetectionSystem:
     def set_interface(self, interface):
         self.interface = interface
         self.feature_extractor = NetworkFeatureExtractor(self.interface)
-    
+
 
     def start_detection(self, duration=None):
         self.logger.info(f"Starting Intrusion Detection System on interface: {self.interface}")
@@ -190,7 +190,17 @@ class IntrusionDetectionSystem:
                 prediction = self.model.predict(df_input)[0]
                 probabilities = self.model.predict_proba(df_input)[0]
 
-                self.save_to_csv(features, prediction)
+                # Get the confidence for the predicted class
+                if prediction == "anomaly":
+                    confidence = probabilities[self.anomaly_index]
+                else:
+                    confidence = probabilities[self.normal_index]
+
+                # Save detected packet into MariaDB
+                saved_packet = self.save_packet_to_database(packet, features, prediction, confidence)
+
+                self.save_to_csv(features, prediction, saved_packet.id if saved_packet else "")
+
 
                 with self.buffer_lock:  # Use a lock to ensure atomic updates
                     self.packet_count += 1
@@ -222,7 +232,7 @@ class IntrusionDetectionSystem:
                 aligned_data[col] = sample_data[col]
 
         return aligned_data
-    
+
 
     def log_intrusion(self, packet, features, probability):
         src_ip = packet[IP].src if IP in packet else "Unknown"
@@ -240,6 +250,44 @@ class IntrusionDetectionSystem:
 
         self.logger.warning(log_message)
         self.anomaly_sources[src_ip] += 1
+
+    def save_packet_to_database(self, packet, features, prediction, confidence):
+        try:
+            src_ip = packet[IP].src if IP in packet else "0.0.0.0"
+            dst_ip = packet[IP].dst if IP in packet else "0.0.0.0"
+
+            packet_data = {
+                "source_ip": src_ip,
+                "destination_ip": dst_ip,
+                "protocol": str(features.get("protocol_type", "unknown")),
+                "service": str(features.get("service", "")),
+                "duration": float(features.get("duration", 0)),
+                "src_bytes": int(features.get("src_bytes", 0)),
+                "dst_bytes": int(features.get("dst_bytes", 0)),
+            }
+
+            if prediction == "anomaly":
+                severity = (
+                    "HIGH" if confidence > 0.8
+                    else "MEDIUM" if confidence > 0.6
+                    else "LOW"
+                )
+
+                return AnomalyPacket.objects.create(
+                    **packet_data,
+                    severity=severity,
+                    confidence=float(confidence)
+                )
+
+            elif prediction == "normal":
+                return NormalPacket.objects.create(**packet_data)
+
+        except Exception:
+            self.logger.error(
+                "Error saving packet to MariaDB: %s",
+                traceback.format_exc()
+            )
+            return None
 
     def log_normal(self, packet, features, probability):
         src_ip = packet[IP].src if IP in packet else "Unknown"
@@ -283,7 +331,7 @@ class IntrusionDetectionSystem:
         if not self.email_settings:
             self.logger.warning("Email settings not configured. Alert not sent.")
             return
-        
+
         msg = MIMEMultipart()
         msg['From'] = self.email_settings.email_sender
         msg['To'] = self.email_settings.email_recipient
@@ -312,6 +360,7 @@ class IntrusionDetectionSystem:
 
     def initialize_csv(self):
         header = [
+            "packet_id",
             "duration", "protocol_type", "service", "flag", "src_bytes", "dst_bytes",
             "land", "wrong_fragment", "urgent", "hot", "num_failed_logins", "logged_in",
             "num_compromised", "root_shell", "su_attempted", "num_root",
@@ -323,12 +372,15 @@ class IntrusionDetectionSystem:
             "dst_host_srv_diff_host_rate", "dst_host_serror_rate", "dst_host_srv_serror_rate",
             "dst_host_rerror_rate", "dst_host_srv_rerror_rate", "class"
         ]
-        with open(self.csv_output, 'w', newline='') as csvfile:
-            writer = csv.writer(csvfile)
-            writer.writerow(header)
 
-    def save_to_csv(self, features, prediction):
+        if not os.path.exists(self.csv_output) or os.path.getsize(self.csv_output) == 0:
+            with open(self.csv_output, 'w', newline='') as csvfile:
+                writer = csv.writer(csvfile)
+                writer.writerow(header)
+
+    def save_to_csv(self, features, prediction, packet_id=""):
         row = [
+            packet_id,
             features.get('duration', 0),
             features.get('protocol_type', ''),
             features.get('service', ''),

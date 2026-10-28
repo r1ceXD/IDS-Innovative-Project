@@ -1,3 +1,4 @@
+
 {% extends 'ids_app/base.html' %}
 
 {% block title %}Traffic Data{% endblock %}
@@ -8,14 +9,20 @@
         <h3 class="text-lg leading-6 font-medium text-gray-900 dark:text-white">
             Traffic Data
         </h3>
+        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            View network traffic and investigate suspicious packets.
+        </p>
     </div>
+
     <div class="border-t border-gray-200 dark:border-gray-700">
         <div id="trafficContent" class="p-4 overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                 <thead class="bg-gray-50 dark:bg-gray-700">
                     <tr id="headerRow"></tr>
                 </thead>
-                <tbody id="dataRows" class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+
+                <tbody id="dataRows"
+                       class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
                 </tbody>
             </table>
         </div>
@@ -23,35 +30,101 @@
 </div>
 
 <script>
-    function fetchTrafficData() {
-        fetch('/api/get-traffic-data-csv/')
-            .then(response => response.text())
-            .then(data => {
-                const rows = data.split('\n');
-                const headers = rows[0].split(',');
-                
-                let headerHtml = '';
-                headers.forEach(header => {
-                    headerHtml += `<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">${header}</th>`;
-                });
-                document.getElementById('headerRow').innerHTML = headerHtml;
+    function createCell(value) {
+        const td = document.createElement('td');
+        td.className = 'px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-200';
+        td.textContent = value;
+        return td;
+    }
 
-                let dataHtml = '';
-                for (let i = 1; i < rows.length; i++) {
-                    const cells = rows[i].split(',');
-                    if (cells.length === headers.length) {
-                        dataHtml += '<tr>';
-                        cells.forEach(cell => {
-                            dataHtml += `<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-200">${cell}</td>`;
-                        });
-                        dataHtml += '</tr>';
-                    }
+    function fetchTrafficData() {
+        fetch("{% url 'get_traffic_data_csv' %}")
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error('Unable to load traffic data');
                 }
-                document.getElementById('dataRows').innerHTML = dataHtml;
+                return response.text();
+            })
+            .then(data => {
+                const lines = data.trim().split(/\r?\n/);
+
+                const headerRow = document.getElementById('headerRow');
+                const dataRows = document.getElementById('dataRows');
+
+                headerRow.replaceChildren();
+                dataRows.replaceChildren();
+
+                if (!data.trim()) {
+                    const row = document.createElement('tr');
+                    const cell = createCell('No traffic data available yet.');
+                    row.appendChild(cell);
+                    dataRows.appendChild(row);
+                    return;
+                }
+
+                const headers = lines[0].split(',').map(h => h.trim());
+
+                headers.forEach(header => {
+                    const th = document.createElement('th');
+                    th.className = 'px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider';
+                    th.textContent = header;
+                    headerRow.appendChild(th);
+                });
+
+                const actionHeader = document.createElement('th');
+                actionHeader.className = 'px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider';
+                actionHeader.textContent = 'Action';
+                headerRow.appendChild(actionHeader);
+
+                const classIndex = headers.indexOf('class');
+                const packetIdIndex = headers.indexOf('packet_id');
+
+                for (let i = 1; i < lines.length; i++) {
+                    const cells = lines[i].split(',');
+
+                    if (cells.length !== headers.length) {
+                        continue;
+                    }
+
+                    const row = document.createElement('tr');
+
+                    cells.forEach(cell => {
+                        row.appendChild(createCell(cell));
+                    });
+
+                    const actionCell = document.createElement('td');
+                    actionCell.className = 'px-6 py-4 whitespace-nowrap text-sm';
+
+                    const classification = classIndex >= 0
+                        ? cells[classIndex].trim().toLowerCase()
+                        : '';
+
+                    if (
+                        classification === 'anomaly' &&
+                        packetIdIndex >= 0 &&
+                        /^\d+$/.test(cells[packetIdIndex].trim())
+                    ){
+                        const button = document.createElement('a');
+                        const investigationUrl = "{% url 'investigation_detail' packet_id=999999 %}";
+                        button.href = investigationUrl.replace("999999", cells[packetIdIndex].trim());
+                        button.textContent = 'Investigate';
+                        button.className = 'inline-block bg-red-600 hover:bg-red-700 text-white font-medium px-4 py-2 rounded-md';
+
+                        actionCell.appendChild(button);
+                    } else {
+                        actionCell.textContent = '-';
+                    }
+
+                    row.appendChild(actionCell);
+                    dataRows.appendChild(row);
+                }
+            })
+            .catch(error => {
+                console.error('Traffic data error:', error);
             });
     }
 
     fetchTrafficData();
-    setInterval(fetchTrafficData, 5000);  // Refresh data every 5 seconds
+    setInterval(fetchTrafficData, 5000);
 </script>
 {% endblock %}

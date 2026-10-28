@@ -25,5 +25,5 @@ urlpatterns = [
     path('api/get-email-settings/', views.get_email_settings, name='get_email_settings'),
     path('api/update-email-settings/', views.update_email_settings, name='update_email_settings'),
     # Detailed Investigation Function
-    path('investigation/', views.investigation_detail, name='investigation_detail')
+    path('investigation/<int:packet_id>/', views.investigation_detail, name='investigation_detail'),
 ]
