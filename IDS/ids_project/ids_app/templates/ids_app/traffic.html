@@ -3,6 +3,7 @@
 
 {% block title %}Traffic Data{% endblock %}
 
+
 {% block content %}
 <div class="bg-white dark:bg-gray-800 shadow overflow-hidden sm:rounded-lg">
     <div class="px-4 py-5 sm:px-6">
@@ -10,19 +11,52 @@
             Traffic Data
         </h3>
         <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            View network traffic and investigate suspicious packets.
+            View network traffic and investigate normal or anomaly packets.
         </p>
+
+        <!-- Packet classification filters -->
+         <div class="mt-4 flex flex-wrap gap-2">
+            <button
+            type="button"
+            onclick="changePacketFilter('all')"
+            class="packet-filter bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded-md"
+            data-filter="all">
+            All
+        </button>
+        
+        <button
+            type="button"
+            onclick="changePacketFilter('normal')"
+            class="packet-filter bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md"
+            data-filter="normal">
+            Normal
+       </button>
+
+        <button
+            type="button"
+            onclick="changePacketFilter('anomaly')"
+            class="packet-filter bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-md"
+            data-filter="anomaly">
+            Anomaly
+        </button>
+    </div>
+
     </div>
 
     <div class="border-t border-gray-200 dark:border-gray-700">
-        <div id="trafficContent" class="p-4 overflow-x-auto">
+        <div class="p-4 overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                 <thead class="bg-gray-50 dark:bg-gray-700">
-                    <tr id="headerRow"></tr>
+                    <tr>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300">ID</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300">Duration</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300">Time Captured</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300">Class</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300">Action</th>
+                    </tr>
                 </thead>
 
-                <tbody id="dataRows"
-                       class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody id="dataRows" class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
                 </tbody>
             </table>
         </div>
@@ -37,94 +71,84 @@
         return td;
     }
 
+    let currentPacketFilter = 'all';
+    
+    function changePacketFilter(filter) {
+    currentPacketFilter = filter;
+
+    document.querySelectorAll('.packet-filter').forEach(button => {
+        const isSelected = button.dataset.filter === filter;
+
+        button.classList.toggle('ring-4', isSelected);
+        button.classList.toggle('ring-offset-2', isSelected);
+        button.classList.toggle('ring-gray-400', isSelected);
+        button.classList.toggle('opacity-60', !isSelected);
+    });
+
+    fetchTrafficData();
+    }
+
+    
     function fetchTrafficData() {
-        fetch("{% url 'get_traffic_data_csv' %}")
+        fetch("{% url 'get_packet_list' %}?type=" + currentPacketFilter)
+
             .then(response => {
                 if (!response.ok) {
-                    throw new Error('Unable to load traffic data');
+                    throw new Error('Unable to load packet data');
                 }
-                return response.text();
+                return response.json();
             })
             .then(data => {
-                const lines = data.trim().split(/\r?\n/);
-
-                const headerRow = document.getElementById('headerRow');
                 const dataRows = document.getElementById('dataRows');
-
-                headerRow.replaceChildren();
                 dataRows.replaceChildren();
 
-                if (!data.trim()) {
+                if (!data.packets || data.packets.length === 0) {
                     const row = document.createElement('tr');
-                    const cell = createCell('No traffic data available yet.');
+                    const cell = createCell('No packet data available yet.');
+                    cell.colSpan = 5;
                     row.appendChild(cell);
                     dataRows.appendChild(row);
                     return;
                 }
 
-                const headers = lines[0].split(',').map(h => h.trim());
-
-                headers.forEach(header => {
-                    const th = document.createElement('th');
-                    th.className = 'px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider';
-                    th.textContent = header;
-                    headerRow.appendChild(th);
-                });
-
-                const actionHeader = document.createElement('th');
-                actionHeader.className = 'px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider';
-                actionHeader.textContent = 'Action';
-                headerRow.appendChild(actionHeader);
-
-                const classIndex = headers.indexOf('class');
-                const packetIdIndex = headers.indexOf('packet_id');
-
-                for (let i = 1; i < lines.length; i++) {
-                    const cells = lines[i].split(',');
-
-                    if (cells.length !== headers.length) {
-                        continue;
-                    }
-
+                data.packets.forEach(packet => {
                     const row = document.createElement('tr');
 
-                    cells.forEach(cell => {
-                        row.appendChild(createCell(cell));
-                    });
+                    row.appendChild(createCell(packet.id));
+                    row.appendChild(createCell(Number(packet.duration).toFixed(2) + ' seconds'));
+                    row.appendChild(createCell(new Date(packet.timestamp).toLocaleString()));
+                    row.appendChild(createCell(packet.classification));
 
                     const actionCell = document.createElement('td');
                     actionCell.className = 'px-6 py-4 whitespace-nowrap text-sm';
 
-                    const classification = classIndex >= 0
-                        ? cells[classIndex].trim().toLowerCase()
-                        : '';
+                    const button = document.createElement('a');
+                    const urlTemplate = "{% url 'investigation_detail' packet_type='normal' packet_id=999999 %}";
 
-                    if (
-                        classification === 'anomaly' &&
-                        packetIdIndex >= 0 &&
-                        /^\d+$/.test(cells[packetIdIndex].trim())
-                    ){
-                        const button = document.createElement('a');
-                        const investigationUrl = "{% url 'investigation_detail' packet_id=999999 %}";
-                        button.href = investigationUrl.replace("999999", cells[packetIdIndex].trim());
-                        button.textContent = 'Investigate';
+                    button.href = urlTemplate
+                        .replace('/normal/', '/' + packet.packet_type + '/')
+                        .replace('999999', packet.id);
+
+                    button.textContent = 'Investigate';
+                    if (packet.packet_type === 'anomaly') {
                         button.className = 'inline-block bg-red-600 hover:bg-red-700 text-white font-medium px-4 py-2 rounded-md';
-
-                        actionCell.appendChild(button);
                     } else {
-                        actionCell.textContent = '-';
+                        button.className = 'inline-block bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 py-2 rounded-md';
                     }
 
+                    actionCell.appendChild(button);
                     row.appendChild(actionCell);
+
                     dataRows.appendChild(row);
-                }
+                });
             })
             .catch(error => {
                 console.error('Traffic data error:', error);
             });
     }
 
-    fetchTrafficData();
+    changePacketFilter('all');
     setInterval(fetchTrafficData, 5000);
 </script>
 {% endblock %}
+

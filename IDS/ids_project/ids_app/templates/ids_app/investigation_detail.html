@@ -4,8 +4,8 @@
 {% block content %}
 <div style="max-width: 1100px; margin: 30px auto; padding: 20px;">
 
-    <h2>Suspicious Packet Investigation</h2>
-    <p>View detailed information about the selected suspicious packet.</p>
+    <h2>Packet Investigation</h2>
+    <p>View detailed information about the selected network packet.</p>
 
     <div style="background: #202b3d; color: #f8fafc; padding: 25px; border-radius: 10px; margin-top: 20px;">
 
@@ -50,12 +50,32 @@
                 <tr>
                     <th style="padding: 12px;">Severity</th>
                     <td style="padding: 12px; color: #f87171; font-weight: bold;">
+                        {% if classification == "Anomaly" %}
                         {{ packet.severity }}
+                        {% else %}
+                        -
+                        {% endif %}
                     </td>
                 </tr>
                 <tr>
-                    <th style="padding: 12px;">Confidence</th>
-                    <td style="padding: 12px;">{{ packet.confidence }}</td>
+                    <th style="padding: 12px;">Anomaly Confidence</th>
+                    <td style="padding: 12px;">
+                        {% if classification == "Anomaly" and packet.confidence != None %}
+                        {{ packet.confidence }}
+                        {% else %}
+                        -
+                        {% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <th style="padding: 12px;">Manual Anomaly Reclassification</th>
+                    <td style="padding: 12px;">
+                        {% if classification == "Anomaly" %}
+                        {{ packet.manual_anomaly_reclassification|yesno:"True,False" }}
+                        {% else %}
+                        -
+                        {% endif %}
+                    </td>
                 </tr>
                 <tr>
                     <th style="padding: 12px;">Detection Time</th>

@@ -49,6 +49,7 @@ class AnomalyPacket(models.Model):
     severity = models.CharField(max_length=20, default="UNKNOWN")
     confidence = models.FloatField(default=0)
     timestamp = models.DateTimeField(auto_now_add=True)
+    manual_anomaly_reclassification = models.BooleanField(default=False)
 
     is_acknowledged = models.BooleanField(default=False)
 
