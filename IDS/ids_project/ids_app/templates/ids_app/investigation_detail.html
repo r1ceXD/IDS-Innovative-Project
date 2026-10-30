@@ -1,0 +1,97 @@
+
+{% extends "ids_app/base.html" %}
+
+{% block content %}
+<div style="max-width: 1100px; margin: 30px auto; padding: 20px;">
+
+    <h2>Packet Investigation</h2>
+    <p>View detailed information about the selected network packet.</p>
+
+    <div style="background: #202b3d; color: #f8fafc; padding: 25px; border-radius: 10px; margin-top: 20px;">
+
+        <h3>Packet #{{ packet.id }}</h3>
+
+        <hr style="border: 1px solid #475569;">
+
+        <table style="width: 100%; border-collapse: collapse; text-align: left;">
+            <tbody>
+                <tr>
+                    <th style="padding: 12px;">Source IP</th>
+                    <td style="padding: 12px;">{{ packet.source_ip }}</td>
+                </tr>
+                <tr>
+                    <th style="padding: 12px;">Destination IP</th>
+                    <td style="padding: 12px;">{{ packet.destination_ip }}</td>
+                </tr>
+                <tr>
+                    <th style="padding: 12px;">Protocol</th>
+                    <td style="padding: 12px;">{{ packet.protocol }}</td>
+                </tr>
+                <tr>
+                    <th style="padding: 12px;">Service</th>
+                    <td style="padding: 12px;">{{ packet.service }}</td>
+                </tr>
+                <tr>
+                    <th style="padding: 12px;">Duration</th>
+                    <td style="padding: 12px;">{{ packet.duration }} seconds</td>
+                </tr>
+                <tr>
+                    <th style="padding: 12px;">Source Bytes</th>
+                    <td style="padding: 12px;">{{ packet.src_bytes }}</td>
+                </tr>
+                <tr>
+                    <th style="padding: 12px;">Destination Bytes</th>
+                    <td style="padding: 12px;">{{ packet.dst_bytes }}</td>
+                </tr>
+                <tr>
+                    <th style="padding: 12px;">Classification</th>
+                    <td style="padding: 12px;">{{ classification }}</td>
+                </tr>
+                <tr>
+                    <th style="padding: 12px;">Severity</th>
+                    <td style="padding: 12px; color: #f87171; font-weight: bold;">
+                        {% if classification == "Anomaly" %}
+                        {{ packet.severity }}
+                        {% else %}
+                        -
+                        {% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <th style="padding: 12px;">Anomaly Confidence</th>
+                    <td style="padding: 12px;">
+                        {% if classification == "Anomaly" and packet.confidence != None %}
+                        {{ packet.confidence }}
+                        {% else %}
+                        -
+                        {% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <th style="padding: 12px;">Manual Anomaly Reclassification</th>
+                    <td style="padding: 12px;">
+                        {% if classification == "Anomaly" %}
+                        {{ packet.manual_anomaly_reclassification|yesno:"True,False" }}
+                        {% else %}
+                        -
+                        {% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <th style="padding: 12px;">Detection Time</th>
+                    <td style="padding: 12px;">{{ packet.timestamp }}</td>
+                </tr>
+            </tbody>
+        </table>
+
+    </div>
+
+    <div style="margin-top: 25px;">
+        <a href="{% url 'traffic' %}"
+           style="background: #2563eb; color: white; padding: 12px 20px; border-radius: 6px; text-decoration: none;">
+            Back to Traffic
+        </a>
+    </div>
+
+</div>
+{% endblock %}

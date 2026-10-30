@@ -23,4 +23,35 @@ class IDSSettings(models.Model):
     @classmethod
     def get_settings(cls):
         return cls.objects.first() or cls.objects.create()
-    
+
+class NormalPacket(models.Model):
+    source_ip = models.GenericIPAddressField()
+    destination_ip = models.GenericIPAddressField()
+    protocol = models.CharField(max_length=20)
+    service = models.CharField(max_length=50, blank=True)
+    duration = models.FloatField(default=0)
+    src_bytes = models.IntegerField(default=0)
+    dst_bytes = models.IntegerField(default=0)
+    timestamp = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Normal Packet #{self.id}"
+
+
+class AnomalyPacket(models.Model):
+    source_ip = models.GenericIPAddressField()
+    destination_ip = models.GenericIPAddressField()
+    protocol = models.CharField(max_length=20)
+    service = models.CharField(max_length=50, blank=True)
+    duration = models.FloatField(default=0)
+    src_bytes = models.IntegerField(default=0)
+    dst_bytes = models.IntegerField(default=0)
+    severity = models.CharField(max_length=20, default="UNKNOWN")
+    confidence = models.FloatField(default=0)
+    timestamp = models.DateTimeField(auto_now_add=True)
+    manual_anomaly_reclassification = models.BooleanField(default=False)
+
+    is_acknowledged = models.BooleanField(default=False)
+
+    def __str__(self):
+        return f"Anomaly Packet #{self.id}"

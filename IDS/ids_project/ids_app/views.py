@@ -5,7 +5,7 @@ from django.views.decorators.http import require_http_methods
 from django.utils import timezone
 from datetime import timedelta
 from django.db import models
-from .models import IDSStatus, TrafficData
+from .models import IDSStatus, TrafficData, NormalPacket, AnomalyPacket
 from .IDS import IntrusionDetectionSystem
 import threading
 from collections import Counter
@@ -374,8 +374,9 @@ def toggle_ids(request):
                 ids_instance = IntrusionDetectionSystem(
                     os.path.join(MODELS_DIR, "NSL-KDD-RF-model.joblib"),
                     os.path.join(MODELS_DIR, "feature_names.pkl"),
-                    detect_internal=settings.detect_internal
-                )
+                interface="Wi-Fi",
+                detect_internal=settings.detect_internal
+            )
             if not ids_thread or not ids_thread.is_alive():
                 ids_thread = threading.Thread(
                     target=ids_instance.start_detection)
@@ -394,3 +395,67 @@ def toggle_ids(request):
         error_message = f"Error toggling IDS: {str(e)}"
         logger.error(f"{error_message}\n{traceback.format_exc()}")
         return JsonResponse({'error': "An internal error has occurred. Please try again later."}, status=500)
+
+# Detailed Investigation Function
+def investigation_detail(request, packet_type, packet_id):
+    from django.shortcuts import get_object_or_404
+    from .models import NormalPacket, AnomalyPacket
+
+    if packet_type == "normal":
+        packet = get_object_or_404(NormalPacket, pk=packet_id)
+        classification = "Normal"
+
+    elif packet_type == "anomaly":
+        packet = get_object_or_404(AnomalyPacket, pk=packet_id)
+        classification = "Anomaly"
+
+    else:
+        from django.http import Http404
+        raise Http404("Invalid packet type")
+
+    return render(request, "ids_app/investigation_detail.html", {
+        "packet": packet,
+        "classification": classification,
+    })
+
+
+# Retrieve normal and anomaly packets for the Traffic page
+def get_packet_list(request):
+    packet_filter = request.GET.get("type", "all").lower()
+
+    if packet_filter not in ["all", "normal", "anomaly"]:
+        return JsonResponse({"error": "Invalid packet type"}, status=400)
+
+    packets = []
+
+    if packet_filter in ["all", "normal"]:
+        normal_packets = NormalPacket.objects.order_by("-timestamp")[:100]
+
+        for packet in normal_packets:
+            packets.append({
+                "id": packet.id,
+                "duration": packet.duration,
+                "timestamp": packet.timestamp.isoformat(),
+                "classification": "Normal",
+                "packet_type": "normal",
+            })
+
+    if packet_filter in ["all", "anomaly"]:
+        anomaly_packets = AnomalyPacket.objects.order_by("-timestamp")[:100]
+
+        for packet in anomaly_packets:
+            packets.append({
+                "id": packet.id,
+                "duration": packet.duration,
+                "timestamp": packet.timestamp.isoformat(),
+                "classification": "Anomaly",
+                "packet_type": "anomaly",
+            })
+
+    # Sort newest packets first
+    packets.sort(key=lambda p: p["timestamp"], reverse=True)
+
+    # Return at most 100 packets
+    packets = packets[:100]
+
+    return JsonResponse({"packets": packets})
