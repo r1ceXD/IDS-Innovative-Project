@@ -1,4 +1,6 @@
 import logging
+from django.contrib.auth import authenticate, login, logout, get_user_model
+from django.contrib.auth.decorators import login_required
 from django.shortcuts import render, redirect
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
@@ -25,7 +27,12 @@ from django.views.decorators.http import require_http_methods
 from .models import EmailSettings
 from .models import IDSSettings
 import json
-
+import time, secrets
+from django.core.mail import send_mail
+from django.conf import settings as django_settings
+from django.utils.crypto import salted_hmac, constant_time_compare
+import math
+from django.core.cache import cache
 
 logger = logging.getLogger(__name__)
 
@@ -39,26 +46,126 @@ IDS_LOG = os.path.join(PROJECT_DIR, "ids_log.txt")  # Log file
 ids_instance = None
 ids_thread = None
 
-
+# Each one renders its HTML template
+# The data on each of the page is loaded seperately by the page's Javascript
 @ensure_csrf_cookie
 def dashboard(request):
     return render(request, 'ids_app/dashboard.html')
-
 
 @ensure_csrf_cookie
 def logs(request):
     return render(request, 'ids_app/logs.html')
 
-
 @ensure_csrf_cookie
 def traffic(request):
     return render(request, 'ids_app/traffic.html')
-
 
 @ensure_csrf_cookie
 def settings(request):
     return render(request, 'ids_app/settings.html')
 
+OTP_TTL = 300 # How long the code lasts
+OTP_MAX_TRIES = 5 # Max number of tries
+RESEND_COOLDOWN = 10 # How long the cooldown is
+
+# Hashes the code
+def _otp_hash(code):
+    return salted_hmac('ids-otp', code).hexdigest()
+
+# Sends the code to the email address
+def send_otp_email(to_addr, code):
+    send_mail(
+        subject='Verification code for IDS Login',
+        message=f'Your verification code is {code}. The code will expire in 5 minutes.',
+        from_email=django_settings.DEFAULT_FROM_EMAIL,
+        recipient_list=[to_addr],
+        fail_silently=False,
+    )
+
+# Authenticates and redirects to the other factor authentication page
+def login_view(request):
+    error = request.session.pop('login_notice', None)
+    if request.method == 'POST':
+        user = authenticate(request,username=request.POST.get('id'), password=request.POST.get('password'))
+        if user is None:
+            error = 'Invalid ID or password'
+        elif not user.email:
+            error = 'This account has no email address.'
+        else:
+            error = issue_otp(request, user)
+            if error is None:
+                return redirect('verify')
+    return render(request, 'ids_app/login.html', {'error': error})
+
+# Creates the 6 digit code, emails it and stores it in the session
+def issue_otp(request, user):
+    code = f'{secrets.randbelow(10**6):06d}'
+    try:
+        send_otp_email(user.email, code)
+    except Exception:
+        logger.exception('Could not send verification code through email')
+        return 'Could not send the verification email. You can try again later.'
+    local, domain = user.email.split('@', 1)
+    request.session['otp'] = {
+        'uid': user.pk,
+        'hash': _otp_hash(code),
+        'exp': time.time() + OTP_TTL,  
+        'tries': 0,
+        'sent': time.time(),
+        'masked': f'{local[:2]}***@{domain}',
+    }
+    return None
+
+# Verification part through the code
+def verify_view(request):
+    data = request.session.get('otp')
+    if not data:
+        return redirect('login')
+    notice = request.session.pop('verify_notice', None)
+    error = None
+    if request.method == 'POST':
+        # If the code expires, then redirect to login page
+        if time.time() > data['exp']:
+            request.session.pop('otp', None)
+            request.session['login_notice'] = 'Code expired. Please log in again.'
+            return redirect('login')
+        # If the number of tries exceeds the maxiumum, redirect to login page
+        if data['tries'] >= OTP_MAX_TRIES:
+            request.session.pop('otp', None)
+            request.session['login_notice'] = 'Too many wrong codes. Please log in again.'
+            return redirect('login')
+        code = request.POST.get('code', '').strip()
+        # Compares the code entered with the given code (hashed) and if correct, the user will be logged in
+        if constant_time_compare(_otp_hash(code), data['hash']):
+            user = get_user_model().objects.get(pk=data['uid'])
+            request.session.pop('otp', None)
+            login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+            return redirect('dashboard')
+        # Wrong code will add to the counter
+        data['tries'] += 1
+        request.session['otp'] = data
+        error = 'Incorrect code'
+    return render(request, 'ids_app/verify.html', {'error': error, 'notice': notice, 'masked': data.get('masked')})
+
+# Handles the resending of the code
+@require_http_methods(["POST"])
+def resend_view(request):
+    data = request.session.get('otp')
+    if not data:
+        return redirect('login')
+    wait = RESEND_COOLDOWN - (time.time() - data.get('sent', 0))
+    if wait > 0:
+        request.session['verify_notice'] = f'Please wait {int(wait) + 1} seconds before requesting a new code.'
+        return redirect('verify')
+    user = get_user_model().objects.get(pk=data['uid'])
+    err = issue_otp(request, user)
+    request.session['verify_notice'] = err or 'A new code has been sent.'
+    return redirect('verify')
+
+# Redirect to login page
+def logout_view(request):
+    logout(request)
+    return redirect('login')
 
 def get_logs(request):
     if not os.path.exists(IDS_LOG):
@@ -70,7 +177,6 @@ def get_logs(request):
     except Exception as e:
         logger.error("Error reading logs: %s", traceback.format_exc())
         return JsonResponse({'error': 'An internal error has occurred.'}, status=500)
-
 
 def get_traffic_data_csv(request):
     if not os.path.exists(TRAFFIC_DATA_CSV):

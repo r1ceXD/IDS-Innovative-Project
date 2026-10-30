@@ -50,11 +50,9 @@
                     </div>
                 </div>
                 <div class="flex items-center">
-                    <button onclick="toggleDarkMode()" class="ml-4 text-darkBlue-300 hover:text-darkBlue-200 focus:outline-none focus:text-darkBlue-200">
-                        <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>
-                        </svg>
-                    </button>
+                    <a href="{% url 'logout' %}">
+                        Log Out
+                    </a>
                 </div>
             </div>
         </div>

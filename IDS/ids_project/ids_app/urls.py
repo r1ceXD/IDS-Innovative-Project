@@ -3,7 +3,11 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from . import views
 
 urlpatterns = [
-    path('', ensure_csrf_cookie(views.dashboard), name='dashboard'),
+    path('', ensure_csrf_cookie(views.login_view), name='login'),
+    path('verify/', ensure_csrf_cookie(views.verify_view), name='verify'),
+    path('verify/resend/', views.resend_view, name='resend'),
+    path('logout/', views.logout_view, name='logout'),
+    path('dashboard/', ensure_csrf_cookie(views.dashboard), name='dashboard'),
     path('logs/', ensure_csrf_cookie(views.logs), name='logs'),
     path('traffic/', ensure_csrf_cookie(views.traffic), name='traffic'),
     path('settings/', ensure_csrf_cookie(views.settings), name='settings'),
