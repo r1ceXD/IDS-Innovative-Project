@@ -12,6 +12,7 @@ from sklearn.preprocessing import StandardScaler
 from collections import deque, Counter
 import threading
 import smtplib
+import ssl
 import psutil
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -64,6 +65,13 @@ class IntrusionDetectionSystem:
         self.packet_count_peroid = 0
         self.normal_count_period = 0
         self.anomaly_count_period = 0
+        self.anomaly_timestamps = deque()
+        self.email_alert_threshold = 50
+        self.email_alert_window_seconds = 600
+        self.email_alert_cooldown_seconds = 600
+        self.email_alert_retry_seconds = 60
+        self.last_successful_email_alert = 0.0
+        self.last_email_attempt = 0.0
 
         try:
             self.email_settings = EmailSettings.objects.get(pk=1)
@@ -214,6 +222,8 @@ class IntrusionDetectionSystem:
                         self.normal_count += 1
                         self.log_normal(packet, features,
                                         probabilities[self.normal_index])
+                if prediction == "anomaly":
+                    self.check_email_alert()
 
         except Exception as e:
             self.logger.error(f"Error processing packet: {str(e)}")
@@ -327,10 +337,55 @@ class IntrusionDetectionSystem:
         self.logger.info(f"Normal packets: {self.normal_count}")
         self.logger.info(f"Anomaly packets: {self.anomaly_count}")
 
+    def check_email_alert(self):
+        current_time = time.monotonic()
+
+        # Remove anomalies older than 10 minutes
+        while (
+            self.anomaly_timestamps
+            and current_time - self.anomaly_timestamps[0]
+            > self.email_alert_window_seconds
+        ):
+            self.anomaly_timestamps.popleft()
+
+        # Record the current anomaly
+        self.anomaly_timestamps.append(current_time)
+
+        # Only alert when more than 50 anomalies are detected
+        if len(self.anomaly_timestamps) <= self.email_alert_threshold:
+            return
+
+        # Prevent repeated alerts within 10 minutes
+        if (
+            self.last_successful_email_alert
+            and current_time - self.last_successful_email_alert
+            < self.email_alert_cooldown_seconds
+        ):
+            return
+
+        # Wait at least 60 seconds after a failed attempt
+        if (
+            self.last_email_attempt
+            and current_time - self.last_email_attempt
+            < self.email_alert_retry_seconds
+        ):
+            return
+
+        self.last_email_attempt = current_time
+
+        message = (
+            "More than 50 suspicious packets were detected "
+            "within the last 10 minutes.<br><br>"
+            f"Time detected: <b>{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</b>"
+        )
+
+        if self.send_alert(message):
+            self.last_successful_email_alert = current_time
+
     def send_alert(self, message):
         if not self.email_settings:
             self.logger.warning("Email settings not configured. Alert not sent.")
-            return
+            return False
 
         msg = MIMEMultipart()
         msg['From'] = self.email_settings.email_sender
@@ -349,14 +404,26 @@ class IntrusionDetectionSystem:
         msg.attach(MIMEText(html_content, 'html'))
 
         try:
-            with smtplib.SMTP(self.email_settings.smtp_server, self.email_settings.smtp_port) as server:
-                server.starttls()
-                server.login(self.email_settings.email_sender, self.email_settings.email_password)
-                server.send_message(msg)
-                self.logger.info("Alert email sent successfully")
+            smtp_server = self.email_settings.smtp_server
+            smtp_port = int(self.email_settings.smtp_port)
+            context = ssl.create_default_context()
+
+            if smtp_port == 465:
+                with smtplib.SMTP_SSL(smtp_server, smtp_port, context=context, timeout=15) as server:
+                    server.login(self.email_settings.email_sender, self.email_settings.email_password)
+                    server.send_message(msg)
+            else:
+                with smtplib.SMTP(smtp_server, smtp_port, timeout=15) as server:
+                    server.starttls(context=context)
+                    server.login(self.email_settings.email_sender, self.email_settings.email_password)
+                    server.send_message(msg)
+
+            self.logger.info("Alert email sent successfully")
+            return True
         except Exception as e:
             self.logger.error(f"Failed to send alert email: {str(e)}")
             self.logger.error(traceback.format_exc())
+            return False
 
     def initialize_csv(self):
         header = [
