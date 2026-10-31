@@ -394,9 +394,55 @@ class IntrusionDetectionSystem:
 
         html_content = """
         <html>
-        <head></head>
-        <body>
-            <p>{}</p>
+        <body style="font-family: Arial, sans-serif; background-color: #f4f6f8; padding: 20px;">
+
+            <div style="max-width: 600px; margin: auto; background-color: #ffffff;
+                        border: 1px solid #dddddd; border-radius: 8px; overflow: hidden;">
+
+                <div style="background-color: #263445; color: white; padding: 20px;">
+                    <h2 style="margin: 0;">IDS Security Notification</h2>
+                    <p style="margin: 8px 0 0;">INTRUSION DETECTION SYSTEM</p>
+                </div>
+
+                <div style="padding: 25px;">
+
+                    <h2 style="color: #c0392b;">
+                        Suspicious Network Activity Detected
+                    </h2>
+
+                    <p style="color: #444444; line-height: 1.6;">
+                        The IDS has detected an unusually high volume of suspicious
+                        network packets. Please review the following alert information.
+                    </p>
+
+                    <div style="background-color: #f8f9fa; padding: 18px;
+                                border-left: 4px solid #c0392b; margin: 20px 0;">
+
+                        <h3>Alert Details</h3>
+                        <p>{}</p>
+
+                    </div>
+
+                    <h3 style="color: #263445;">Recommended Action</h3>
+
+                    <ul style="color: #444444; line-height: 1.8;">
+                        <li>Review the detected network traffic.</li>
+                        <li>Investigate the suspicious activity.</li>
+                        <li>Take appropriate action if a potential threat is confirmed.</li>
+                    </ul>
+
+                </div>
+
+                <div style="background-color: #f4f6f8; padding: 15px;
+                            text-align: center; color: #777777; font-size: 12px;">
+
+                    This is an automatically generated notification from the IDS.
+                    Please do not reply to this email.
+
+                </div>
+
+            </div>
+
         </body>
         </html>
         """.format(message.replace('\n', '<br>'))
