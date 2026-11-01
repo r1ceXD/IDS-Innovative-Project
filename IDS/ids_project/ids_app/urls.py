@@ -15,7 +15,6 @@ urlpatterns = [
     path('api/historical-data/', views.get_historical_data, name='get_historical_data'),
     path('api/get-logs/', views.get_logs, name='get_logs'),
     path('api/get-traffic-data-csv/', views.get_traffic_data_csv, name='get_traffic_data_csv'),
-    path('api/get-packet-list/', views.get_packet_list, name='get_packet_list'),
     path('api/clean-database/', views.clean_database, name='clean_database'),
     path('api/clean-log-file/', views.clean_log_file, name='clean_log_file'),
     path('api/clean-traffic-data/', views.clean_traffic_data, name='clean_traffic_data'),
@@ -28,4 +27,8 @@ urlpatterns = [
     path('api/update-email-settings/', views.update_email_settings, name='update_email_settings'),
    # Detailed Investigation Function
     path('investigation/<str:packet_type>/<int:packet_id>/', views.investigation_detail, name='investigation_detail'),
+   # Incident/acknowledgement
+    path('api/get-incidents/', views.get_incidents, name='get_incidents'),
+    path('api/incidents/<int:packet_id>/advance/', views.advance_incident, name='advance_incident'),
+    path('api/incidents/normal/<int:packet_id>/flag/', views.flag_normal_packet, name='flag_normal_packet'),
 ]
