@@ -37,8 +37,13 @@ class NormalPacket(models.Model):
     def __str__(self):
         return f"Normal Packet #{self.id}"
 
-
+#Incident/acknowledgement workflow
 class AnomalyPacket(models.Model):
+    class Status(models.TextChoices):
+        NEW = "NEW", "New"
+        ACKNOWLEDGED = "ACKNOWLEDGED", "Acknowledged"
+        RESOLVED = "RESOLVED", "Resolved"
+
     source_ip = models.GenericIPAddressField()
     destination_ip = models.GenericIPAddressField()
     protocol = models.CharField(max_length=20)
@@ -51,7 +56,9 @@ class AnomalyPacket(models.Model):
     timestamp = models.DateTimeField(auto_now_add=True)
     manual_anomaly_reclassification = models.BooleanField(default=False)
 
-    is_acknowledged = models.BooleanField(default=False)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.NEW)
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return f"Anomaly Packet #{self.id}"
