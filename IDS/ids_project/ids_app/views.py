@@ -1,10 +1,12 @@
 import logging
 from django.shortcuts import render, redirect
+from django.shortcuts import get_object_or_404
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
 from django.utils import timezone
 from datetime import timedelta
 from django.db import models
+from django.db import transaction
 from .models import IDSStatus, TrafficData, NormalPacket, AnomalyPacket
 from .IDS import IntrusionDetectionSystem
 import threading
@@ -420,48 +422,79 @@ def investigation_detail(request, packet_type, packet_id):
         "classification": classification,
     })
 
+# Incident/acknowledgement workflow
 
-# Retrieve normal and anomaly packets for the Traffic page
-def get_packet_list(request):
-    packet_filter = request.GET.get("type", "all").lower()
+def get_incidents(request):
+    packet_type = request.GET.get("type", "all").lower()
+    status = request.GET.get("status", "ALL").upper()
 
-    if packet_filter not in ["all", "normal", "anomaly"]:
-        return JsonResponse({"error": "Invalid packet type"}, status=400)
+    if packet_type not in ("all", "normal", "anomaly"):
+        return JsonResponse({"error": "Invalid type"}, status=400)
+    if status != "ALL" and status not in AnomalyPacket.Status.values:
+        return JsonResponse({"error": "Invalid status"}, status=400)
 
-    packets = []
+    rows = []  # (timestamp, dict), sorted on the real datetime below
 
-    if packet_filter in ["all", "normal"]:
-        normal_packets = NormalPacket.objects.order_by("-timestamp")[:100]
-
-        for packet in normal_packets:
-            packets.append({
-                "id": packet.id,
-                "duration": packet.duration,
-                "timestamp": packet.timestamp.isoformat(),
-                "classification": "Normal",
+    if packet_type in ("all", "normal"):
+        for p in NormalPacket.objects.order_by("-timestamp")[:100]:
+            rows.append((p.timestamp, {
+                "id": p.id,
                 "packet_type": "normal",
-            })
+                "source_ip": p.source_ip,
+                "destination_ip": p.destination_ip,
+                "protocol": p.protocol,
+                "service": p.service,
+                "severity": None,
+                "confidence": None,
+                "timestamp": p.timestamp.isoformat(),
+                "status": "NEW",   # display only: always the blue "New" pill
+                "acknowledged_at": None,
+                "resolved_at": None,
+            }))
 
-    if packet_filter in ["all", "anomaly"]:
-        anomaly_packets = AnomalyPacket.objects.order_by("-timestamp")[:100]
-
-        for packet in anomaly_packets:
-            packets.append({
-                "id": packet.id,
-                "duration": packet.duration,
-                "timestamp": packet.timestamp.isoformat(),
-                "classification": "Anomaly",
+    if packet_type in ("all", "anomaly"):
+        qs = AnomalyPacket.objects.all()
+        if packet_type == "anomaly" and status != "ALL":
+            qs = qs.filter(status=status)
+        for p in qs.order_by("-timestamp")[:100]:
+            rows.append((p.timestamp, {
+                "id": p.id,
                 "packet_type": "anomaly",
-            })
+                "source_ip": p.source_ip,
+                "destination_ip": p.destination_ip,
+                "protocol": p.protocol,
+                "service": p.service,
+                "severity": p.severity,
+                "confidence": p.confidence,
+                "timestamp": p.timestamp.isoformat(),
+                "status": p.status,
+                "acknowledged_at": p.acknowledged_at.isoformat() if p.acknowledged_at else None,
+                "resolved_at": p.resolved_at.isoformat() if p.resolved_at else None,
+            }))
 
-    # Sort newest packets first
-    packets.sort(key=lambda p: p["timestamp"], reverse=True)
+    rows.sort(key=lambda r: r[0], reverse=True)   # newest first
+    return JsonResponse({"packets": [r[1] for r in rows[:100]]})
 
-    # Return at most 100 packets
-    packets = packets[:100]
+@require_http_methods(["POST"])
+def advance_incident(request, packet_id):
+    packet = get_object_or_404(AnomalyPacket, pk=packet_id)
+    Status = AnomalyPacket.Status
 
-    return JsonResponse({"packets": packets})
+    # Cycle: New -> Acknowledged -> Resolved -> New
+    if packet.status == Status.NEW:
+        packet.status = Status.ACKNOWLEDGED
+        packet.acknowledged_at = timezone.now()
+        packet.resolved_at = None
+    elif packet.status == Status.ACKNOWLEDGED:
+        packet.status = Status.RESOLVED
+        packet.resolved_at = timezone.now()
+    else:  # RESOLVED -> back to NEW
+        packet.status = Status.NEW
+        packet.acknowledged_at = None
+        packet.resolved_at = None
 
+    packet.save()
+    return JsonResponse({"success": True, "status": packet.status})
 
 def get_calendar_data(request):
     now_local = timezone.localtime(timezone.now()) if timezone.is_aware(timezone.now()) else datetime.datetime.now()
@@ -494,3 +527,33 @@ def get_calendar_data(request):
         'first_weekday': first_weekday,
         'days': days_data
     })
+
+@require_http_methods(["POST"])
+def flag_normal_packet(request, packet_id):
+    severity = request.POST.get("severity", "").upper()
+    if severity not in ("LOW", "MEDIUM", "HIGH"):
+        return JsonResponse({"error": "Invalid severity"}, status=400)
+
+    with transaction.atomic():
+        normal = get_object_or_404(NormalPacket, pk=packet_id)
+
+        anomaly = AnomalyPacket.objects.create(
+            source_ip=normal.source_ip,
+            destination_ip=normal.destination_ip,
+            protocol=normal.protocol,
+            service=normal.service,
+            duration=normal.duration,
+            src_bytes=normal.src_bytes,
+            dst_bytes=normal.dst_bytes,
+            severity=severity,
+            confidence=0,
+            manual_anomaly_reclassification=True,
+            status=AnomalyPacket.Status.NEW,
+        )
+        # timestamp uses auto_now_add, which overwrites any value passed to
+        # create(). update() bypasses that, so the original capture time is kept.
+        AnomalyPacket.objects.filter(pk=anomaly.pk).update(timestamp=normal.timestamp)
+
+        normal.delete()
+
+    return JsonResponse({"success": True, "anomaly_id": anomaly.id})
