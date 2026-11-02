@@ -26,8 +26,10 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
 from .models import EmailSettings
 from .models import IDSSettings
+import calendar
+import datetime
 import json
-
+from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
@@ -493,6 +495,38 @@ def advance_incident(request, packet_id):
 
     packet.save()
     return JsonResponse({"success": True, "status": packet.status})
+
+def get_calendar_data(request):
+    now_local = timezone.localtime(timezone.now()) if timezone.is_aware(timezone.now()) else datetime.datetime.now()
+    try:
+        year = int(request.GET.get('year', now_local.year))
+        month = int(request.GET.get('month', now_local.month))
+    except (ValueError, TypeError):
+        year = now_local.year
+        month = now_local.month
+
+    if month < 1: month = 1
+    if month > 12: month = 12
+
+    first_weekday, num_days = calendar.monthrange(year, month)
+
+    days_data = []
+    for day in range(1, num_days + 1):
+        date_str = f"{year}-{month:02d}-{day:02d}"
+        days_data.append({
+            'day': day,
+            'date': date_str,
+            'total': 0,
+            'normal': 0,
+            'anomaly': 0
+        })
+
+    return JsonResponse({
+        'year': year,
+        'month': month,
+        'first_weekday': first_weekday,
+        'days': days_data
+    })
 
 @require_http_methods(["POST"])
 def flag_normal_packet(request, packet_id):
