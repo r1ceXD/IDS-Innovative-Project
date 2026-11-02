@@ -472,41 +472,20 @@ def get_calendar_data(request):
         year = now_local.year
         month = now_local.month
 
-    if year < 2026: year = 2026
-    if year > 2027: year = 2027
     if month < 1: month = 1
     if month > 12: month = 12
 
     first_weekday, num_days = calendar.monthrange(year, month)
-    stats_dict = {}
-
-    # Strict per-day isolated grouping from TrafficData records
-    try:
-        records = TrafficData.objects.all().order_by('timestamp')
-        for rec in records:
-            ts = timezone.localtime(rec.timestamp) if timezone.is_aware(rec.timestamp) else rec.timestamp
-            if ts.year == year and ts.month == month:
-                d_str = ts.strftime('%Y-%m-%d')
-                if d_str not in stats_dict:
-                    stats_dict[d_str] = {'total': 0, 'normal': 0, 'anomaly': 0}
-                # Use max or exact per-record summation depending on your logger design. 
-                # If your backend logs cumulative counters per session, take the max per day:
-                stats_dict[d_str]['total'] = max(stats_dict[d_str]['total'], rec.total_packets or 0)
-                stats_dict[d_str]['normal'] = max(stats_dict[d_str]['normal'], rec.normal_packets or 0)
-                stats_dict[d_str]['anomaly'] = max(stats_dict[d_str]['anomaly'], rec.anomaly_packets or 0)
-    except Exception as e:
-        print(f"Calendar DB read warning: {e}")
 
     days_data = []
     for day in range(1, num_days + 1):
         date_str = f"{year}-{month:02d}-{day:02d}"
-        day_stat = stats_dict.get(date_str, {'total': 0, 'normal': 0, 'anomaly': 0})
         days_data.append({
             'day': day,
             'date': date_str,
-            'total': day_stat['total'],
-            'normal': day_stat['normal'],
-            'anomaly': day_stat['anomaly']
+            'total': 0,
+            'normal': 0,
+            'anomaly': 0
         })
 
     return JsonResponse({

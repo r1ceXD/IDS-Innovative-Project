@@ -102,8 +102,8 @@
         </div>
     </div>
 
-    <!-- Added Calendar View Section -->
-    <div class="bg-gray-800 rounded-lg shadow-md p-6 mb-8">
+    <!-- CALENDAR VIEW -->
+    <div class="bg-gray-800 rounded-lg shadow-md p-6" style="margin-top: 32px; margin-bottom: 32px;">
         <h2 class="text-2xl font-semibold mb-4 text-white">Calendar View</h2>
 
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%;">
@@ -134,35 +134,46 @@
             </button>
         </div>
 
-        <div style="margin-top: 16px; border: 2px solid #475569; border-radius: 9999px; background-color: #0b1120; padding: 10px 24px; display: flex; align-items: center; justify-content: space-around; flex-wrap: wrap; gap: 12px; font-size: 0.8rem; color: #cbd5e1;">
-            <span style="font-weight: 500; color: #94a3b8;">Legend:</span>
-            <div style="display: flex; align-items: center;">
-                <span style="width: 14px; height: 14px; border-radius: 3px; display: inline-block; margin-right: 6px; background-color: #334155; border: 1px solid #64748b;"></span>
-                <span>Grey: 0 Anomaly</span>
+        <!-- Grouped (Legend & Details Together) -->
+       <div style="margin-top: 24px; border: 2px solid #475569; border-radius: 24px; background-color: #0b1120; padding: 16px 24px; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 20px;">
+            
+            <!-- Legend -->
+            <div style="border: 1px solid #334155; border-radius: 9999px; background-color: #1e293b; padding: 8px 24px; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 16px; font-size: 0.85rem; font-weight: 500; color: #e2e8f0;">
+                <div style="display: flex; align-items: center; white-space: nowrap;">
+                    <span style="width: 14px; height: 14px; border-radius: 3px; display: inline-block; margin-right: 8px; background-color: #334155; border: 1px solid #64748b;"></span>
+                    <span>0 Anomaly</span>
+                </div>
+                <div style="display: flex; align-items: center; white-space: nowrap;">
+                    <span style="width: 14px; height: 14px; border-radius: 3px; display: inline-block; margin-right: 8px; background-color: rgba(244, 63, 94, 0.28); border: 1px solid #fb7185;"></span>
+                    <span>1 - 50 Anomaly</span>
+                </div>
+                <div style="display: flex; align-items: center; white-space: nowrap;">
+                    <span style="width: 14px; height: 14px; border-radius: 3px; display: inline-block; margin-right: 8px; background-color: #dc2626; border: 1px solid #f87171;"></span>
+                    <span>51 - 200 Anomaly</span>
+                </div>
+                <div style="display: flex; align-items: center; white-space: nowrap;">
+                    <span style="width: 14px; height: 14px; border-radius: 3px; display: inline-block; margin-right: 8px; background-color: #450a0a; border: 1px solid #991b1b;"></span>
+                    <span>201+ Anomaly</span>
+                </div>
             </div>
-            <div style="display: flex; align-items: center;">
-                <span style="width: 14px; height: 14px; border-radius: 3px; display: inline-block; margin-right: 6px; background-color: rgba(244, 63, 94, 0.28); border: 1px solid #fb7185;"></span>
-                <span>Light Red: 1 - 50 Anomaly</span>
+
+            <!-- Details Bar -->
+            <div id="selectedDateInfo" style="padding: 8px 24px; background-color: #1e293b; border: 1px solid #334155; border-radius: 9999px; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 20px; font-size: 0.85rem;">
+                <div style="white-space: nowrap;">
+                    <span id="selectedDateText" class="font-bold text-white">Details: 2026-11-01</span>
+                </div>
+                <div style="display: flex; justify-content: center; gap: 16px; white-space: nowrap;">
+                    <span style="color: #818cf8;">Total: <strong id="selectedTotal">0</strong></span>
+                    <span class="text-green-400">Normal: <strong id="selectedNormal">0</strong></span>
+                    <span class="text-red-400">Anomaly: <strong id="selectedAnomaly">0</strong></span>
+                </div>
             </div>
-            <div style="display: flex; align-items: center;">
-                <span style="width: 14px; height: 14px; border-radius: 3px; display: inline-block; margin-right: 6px; background-color: #dc2626; border: 1px solid #f87171;"></span>
-                <span>Red: 51 - 200 Anomaly</span>
-            </div>
-            <div style="display: flex; align-items: center;">
-                <span style="width: 14px; height: 14px; border-radius: 3px; display: inline-block; margin-right: 6px; background-color: #450a0a; border: 1px solid #991b1b;"></span>
-                <span>Dark Red: 201+ Anomaly</span>
-            </div>
+
         </div>
 
-        <div id="selectedDateInfo" style="margin-top: 14px; padding: 10px 20px; background-color: #0b1120; border: 1px solid #475569; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem;">
-            <div>
-                <span id="selectedDateText" class="font-bold text-white">Details: 2026-11-01</span>
-            </div>
-            <div style="display: flex; gap: 20px;">
-                <span style="color: #818cf8;">Total: <strong id="selectedTotal">0</strong></span>
-                <span class="text-green-400">Normal: <strong id="selectedNormal">0</strong></span>
-                <span class="text-red-400">Anomaly: <strong id="selectedAnomaly">0</strong></span>
-            </div>
+        <!-- Disclaimer -->
+        <div style="font-size: 14px; color: #94a3b8; text-align: center; margin-top: 16px; font-weight: 500;">
+            Disclaimer: Reclassified packets are not included
         </div>
     </div>
 
@@ -447,20 +458,13 @@
 
     function navigateMonth(direction) {
         currentCalendarMonth += direction;
+        
         if (currentCalendarMonth < 1) {
             currentCalendarMonth = 12;
             currentCalendarYear -= 1;
         } else if (currentCalendarMonth > 12) {
             currentCalendarMonth = 1;
             currentCalendarYear += 1;
-        }
-
-        if (currentCalendarYear < 2026) {
-            currentCalendarYear = 2026;
-            currentCalendarMonth = 1;
-        } else if (currentCalendarYear > 2027) {
-            currentCalendarYear = 2027;
-            currentCalendarMonth = 12;
         }
 
         loadCalendarData();
