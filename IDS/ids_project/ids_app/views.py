@@ -69,7 +69,7 @@ OTP_MAX_TRIES = 5 # Max number of tries
 RESEND_COOLDOWN = 10 # How long the cooldown is
 
 # Hashes the code
-def _otp_hash(code):
+def otp_hash(code):
     return salted_hmac('ids-otp', code).hexdigest()
 
 # Sends the code to the email address
@@ -108,7 +108,7 @@ def issue_otp(request, user):
     local, domain = user.email.split('@', 1)
     request.session['otp'] = {
         'uid': user.pk,
-        'hash': _otp_hash(code),
+        'hash': otp_hash(code),
         'exp': time.time() + OTP_TTL,  
         'tries': 0,
         'sent': time.time(),
@@ -121,22 +121,22 @@ def verify_view(request):
     data = request.session.get('otp')
     if not data:
         return redirect('login')
+    # If the code expires, then redirect to login page
+    if time.time() > data['exp']:
+        request.session.pop('otp', None)
+        request.session['login_notice'] = 'Code expired. Please log in again.'
+        return redirect('login')
     notice = request.session.pop('verify_notice', None)
     error = None
     if request.method == 'POST':
-        # If the code expires, then redirect to login page
-        if time.time() > data['exp']:
-            request.session.pop('otp', None)
-            request.session['login_notice'] = 'Code expired. Please log in again.'
-            return redirect('login')
-        # If the number of tries exceeds the maxiumum, redirect to login page
+        # If the number of tries exceeds the maximum, redirect to login page
         if data['tries'] >= OTP_MAX_TRIES:
             request.session.pop('otp', None)
             request.session['login_notice'] = 'Too many wrong codes. Please log in again.'
             return redirect('login')
         code = request.POST.get('code', '').strip()
         # Compares the code entered with the given code (hashed) and if correct, the user will be logged in
-        if constant_time_compare(_otp_hash(code), data['hash']):
+        if constant_time_compare(otp_hash(code), data['hash']):
             user = get_user_model().objects.get(pk=data['uid'])
             request.session.pop('otp', None)
             login(request, user, backend='django.contrib.auth.backends.ModelBackend')

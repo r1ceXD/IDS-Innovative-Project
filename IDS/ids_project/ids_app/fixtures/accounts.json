@@ -1,0 +1,56 @@
+[
+{
+  "model": "auth.user",
+  "pk": 1,
+  "fields": {
+    "password": "pbkdf2_sha256$870000$ixqYQ47AYmO5RtcaXuM4ez$oqbFPCHYOpyLqaBitsxifupKRPvqu2J6gEV/En+pBvI=",
+    "last_login": "2026-10-30T22:30:27.627Z",
+    "is_superuser": true,
+    "username": "1001",
+    "first_name": "",
+    "last_name": "",
+    "email": "aloysiusfung1001@gmail.com",
+    "is_staff": true,
+    "is_active": true,
+    "date_joined": "2026-10-30T02:46:28.869Z",
+    "groups": [],
+    "user_permissions": []
+  }
+},
+{
+  "model": "auth.user",
+  "pk": 2,
+  "fields": {
+    "password": "pbkdf2_sha256$870000$3KbV5oOSyOpmKHCEWiVYfT$H3nLZMaU3TCyGrsL3KmSN4sDE7IT0GZip0G2bC6jb7w=",
+    "last_login": null,
+    "is_superuser": true,
+    "username": "1002",
+    "first_name": "",
+    "last_name": "",
+    "email": "everardting1002@gmail.com",
+    "is_staff": true,
+    "is_active": true,
+    "date_joined": "2026-10-30T02:57:52.000Z",
+    "groups": [],
+    "user_permissions": []
+  }
+},
+{
+  "model": "auth.user",
+  "pk": 3,
+  "fields": {
+    "password": "pbkdf2_sha256$870000$BO4JsozG5HTqc3C07cL175$y8FnEOIWexTVxpUtHWUEycGSkTFbuPkSWwQZa9xgsBE=",
+    "last_login": null,
+    "is_superuser": true,
+    "username": "1003",
+    "first_name": "",
+    "last_name": "",
+    "email": "johnteng1003@gmail.com",
+    "is_staff": true,
+    "is_active": true,
+    "date_joined": "2026-10-30T02:58:41.396Z",
+    "groups": [],
+    "user_permissions": []
+  }
+}
+]
