@@ -103,8 +103,13 @@ class IntrusionDetectionSystem:
         self.processing_thread.start()
 
         try:
-            scapy.sniff(iface=self.interface,
-                        prn=self.capture_packet, store=0, timeout=duration)
+            scapy.sniff(
+                iface=self.interface,
+                prn=self.capture_packet,
+                store=False,
+                timeout=duration,
+                stop_filter=lambda packet: self.stop_flag.is_set()
+                )
         except KeyboardInterrupt:
             self.logger.info(
                 "Stopping packet capture due to KeyboardInterrupt")

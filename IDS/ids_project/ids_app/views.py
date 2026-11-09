@@ -135,13 +135,25 @@ def clean_scaler(request):
         logger.error(f"Error removing scaler file: {str(e)}")
         return JsonResponse({'success': False, 'error': 'Failed to remove scaler file'}, status=500)
 
-
 def get_ids_status(request):
-    status, created = IDSStatus.objects.get_or_create(
-        pk=1, defaults={'is_active': False})
-    logger.debug(f"IDS status requested: {status.is_active}")
-    return JsonResponse({'is_active': status.is_active})
+    global ids_instance, ids_thread
 
+    status, created = IDSStatus.objects.get_or_create(
+        pk=1, defaults={'is_active': False}
+    )
+
+    is_running = (
+        ids_instance is not None
+        and ids_thread is not None
+        and ids_thread.is_alive()
+        and ids_instance.is_running()
+    )
+
+    if status.is_active != is_running:
+        status.is_active = is_running
+        status.save(update_fields=['is_active'])
+
+    return JsonResponse({'is_active': is_running})
 
 def get_available_interfaces(request):
     interfaces = IntrusionDetectionSystem.get_available_interfaces()
