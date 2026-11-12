@@ -149,33 +149,40 @@
     }
     const csrftoken = getCookie('csrftoken');
 
-    // Network Interface
+    // Network Interface (Fixed Race Condition)
     const interfaceSelect = document.getElementById('interfaceSelect');
     const setInterfaceBtn = document.getElementById('setInterfaceBtn');
 
+    // 1. Fetch available interfaces first
     fetch('/api/get-available-interfaces/')
         .then(response => response.json())
         .then(data => {
             interfaceSelect.innerHTML = '';
-            data.interfaces.forEach(interface => {
+            data.interfaces.forEach(iface => {
                 const option = document.createElement('option');
-                option.value = interface;
-                option.textContent = interface;
+                option.value = iface;
+                option.textContent = iface;
                 interfaceSelect.appendChild(option);
             });
-        });
 
-    fetch('/api/get-current-interface/')
+            // 2. Fetch current interface ONLY AFTER the dropdown options exist
+            return fetch('/api/get-current-interface/');
+        })
         .then(response => response.json())
         .then(data => {
+            const savedLocal = localStorage.getItem('selected_network_interface');
             if (data.interface) {
                 interfaceSelect.value = data.interface;
+            } else if (savedLocal) {
+                interfaceSelect.value = savedLocal;
             }
-        });
+        })
+        .catch(err => console.error('Error loading interfaces:', err));
 
     setInterfaceBtn.addEventListener('click', function() {
         const selectedInterface = interfaceSelect.value;
         if (selectedInterface) {
+            localStorage.setItem('selected_network_interface', selectedInterface);
             fetch('/api/set-interface/', {
                 method: 'POST',
                 headers: {
@@ -195,7 +202,7 @@
         }
     });
 
-    // IDS Settings
+    // IDS Settings (Unchanged)
     const detectInternalCheckbox = document.getElementById('detectInternalCheckbox');
     const saveIDSSettingsBtn = document.getElementById('saveIDSSettingsBtn');
 
@@ -226,7 +233,7 @@
         });
     });
 
-    // Email Settings
+    // Email Settings (Unchanged)
     const emailSettingsForm = document.getElementById('emailSettingsForm');
 
     fetch('/api/get-email-settings/')
@@ -258,7 +265,7 @@
         });
     });
 
-    // Maintenance Functions
+    // Maintenance Functions (Unchanged)
     function cleanData(endpoint, buttonId) {
         fetch(endpoint, {
             method: 'POST',
