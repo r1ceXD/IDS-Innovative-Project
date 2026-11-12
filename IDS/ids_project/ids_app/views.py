@@ -1,3 +1,5 @@
+from django.conf import settings
+from django.utils.dateparse import parse_datetime
 import logging
 from django.shortcuts import render, redirect
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -29,7 +31,6 @@ import json
 
 logger = logging.getLogger(__name__)
 
-# Absolute paths for important files
 PROJECT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 MODELS_DIR = os.path.join(PROJECT_DIR, "models")  # Models directory
 TRAFFIC_DATA_CSV = os.path.join(PROJECT_DIR, "traffic_data.csv")  # Traffic data CSV
@@ -168,15 +169,13 @@ def get_current_interface(request):
 def get_traffic_data(request):
     global ids_instance
     if ids_instance and ids_instance.is_running():
-        with ids_instance.buffer_lock:  # Use the same lock as in IDS class
+        with ids_instance.buffer_lock:
             total_packets = ids_instance.packet_count
             normal_packets = ids_instance.normal_count
             anomaly_packets = ids_instance.anomaly_count
 
-        # Ensure total_packets is at least the sum of normal and anomaly packets
         total_packets = max(total_packets, normal_packets + anomaly_packets)
 
-        # Get the latest connection
         latest_conn_key = next(
             reversed(ids_instance.feature_extractor.connections.keys()), None)
         latest_conn = ids_instance.feature_extractor.connections.get(
@@ -190,7 +189,6 @@ def get_traffic_data(request):
             protocol_type = ''
             flag = ''
     else:
-        # If IDS is not running, return the last known values from the database
         last_data = TrafficData.objects.last()
         if last_data:
             total_packets = last_data.total_packets
@@ -201,7 +199,6 @@ def get_traffic_data(request):
         else:
             return JsonResponse({'error': 'No data available'})
 
-    # Ensure total_packets is at least the sum of normal and anomaly packets
     total_packets = max(total_packets, normal_packets + anomaly_packets)
 
     return JsonResponse({
@@ -217,7 +214,6 @@ def get_historical_data(request):
     end_time = timezone.now().replace(minute=0, second=0, microsecond=0)
     start_time = end_time - timedelta(hours=24)
 
-    # Group data by hour and get the sum of packets
     data = TrafficData.objects.filter(timestamp__range=(start_time, end_time)) \
         .annotate(hour=TruncHour('timestamp')) \
         .values('hour') \
@@ -228,14 +224,12 @@ def get_historical_data(request):
         ) \
         .order_by('hour')
 
-    # Create a dictionary with all hours initialized to 0
     all_hours = {start_time + timedelta(hours=i): {
         'total_packets': 0,
         'normal_packets': 0,
         'anomaly_packets': 0
-    } for i in range(25)}  # 25 to include the current hour
+    } for i in range(25)}
 
-    # Update the dictionary with actual data
     for entry in data:
         all_hours[entry['hour']] = {
             'total_packets': entry['total_packets'],
@@ -243,12 +237,10 @@ def get_historical_data(request):
             'anomaly_packets': entry['anomaly_packets']
         }
 
-    # Ensure data consistency
     for hour_data in all_hours.values():
         hour_data['total_packets'] = max(hour_data['total_packets'], 
                                          hour_data['normal_packets'] + hour_data['anomaly_packets'])
 
-    # Format data for the response
     formatted_data = {
         'timestamps': [hour.isoformat() for hour in all_hours.keys()],
         'total_packets': [data['total_packets'] for data in all_hours.values()],
@@ -256,7 +248,6 @@ def get_historical_data(request):
         'anomaly_packets': [data['anomaly_packets'] for data in all_hours.values()],
     }
 
-    # Get protocol and flag distribution (last 24 hours)
     protocol_data = TrafficData.objects.filter(timestamp__range=(start_time, end_time)) \
         .values('protocol_type') \
         .annotate(count=Sum('total_packets')) \
@@ -419,17 +410,79 @@ def investigation_detail(request, packet_type, packet_id):
     })
 
 
-# Retrieve normal and anomaly packets for the Traffic page
+
 def get_packet_list(request):
     packet_filter = request.GET.get("type", "all").lower()
 
     if packet_filter not in ["all", "normal", "anomaly"]:
         return JsonResponse({"error": "Invalid packet type"}, status=400)
 
+    start_value = request.GET.get("start_datetime", "").strip()
+    end_value = request.GET.get("end_datetime", "").strip()
+
+    if bool(start_value) != bool(end_value):
+        return JsonResponse(
+            {"error": "Both start and end date/time are required."},
+            status=400
+        )
+
+    start_datetime = None
+    end_datetime = None
+
+    if start_value and end_value:
+        try:
+            start_datetime = parse_datetime(start_value)
+            end_datetime = parse_datetime(end_value)
+
+        except (TypeError, ValueError):
+            return JsonResponse(
+                {"error": "Invalid date/time format."},
+                status=400
+            )
+
+        if start_datetime is None or end_datetime is None:
+            return JsonResponse(
+                {"error": "Invalid date/time format."},
+                status=400
+            )
+
+        if settings.USE_TZ:
+            if timezone.is_naive(start_datetime):
+                start_datetime = timezone.make_aware(
+                    start_datetime, timezone.get_current_timezone()
+                )
+            if timezone.is_naive(end_datetime):
+                end_datetime = timezone.make_aware(
+                    end_datetime, timezone.get_current_timezone()
+                )
+        else:
+            if timezone.is_aware(start_datetime):
+                start_datetime = timezone.make_naive(
+                    start_datetime, timezone.get_current_timezone()
+                )
+            if timezone.is_aware(end_datetime):
+                end_datetime = timezone.make_naive(
+                    end_datetime, timezone.get_current_timezone()
+                )
+
+        if end_datetime < start_datetime:
+            return JsonResponse(
+                {"error": "End date/time must not be earlier than start date/time."},
+                status=400
+            )
+
     packets = []
 
     if packet_filter in ["all", "normal"]:
-        normal_packets = NormalPacket.objects.order_by("-timestamp")[:100]
+        normal_queryset = NormalPacket.objects.all()
+
+        if start_datetime:
+            normal_queryset = normal_queryset.filter(
+                timestamp__gte=start_datetime,
+                timestamp__lte=end_datetime
+            )
+
+        normal_packets = normal_queryset.order_by("-timestamp")[:100]
 
         for packet in normal_packets:
             packets.append({
@@ -441,7 +494,15 @@ def get_packet_list(request):
             })
 
     if packet_filter in ["all", "anomaly"]:
-        anomaly_packets = AnomalyPacket.objects.order_by("-timestamp")[:100]
+        anomaly_queryset = AnomalyPacket.objects.all()
+
+        if start_datetime:
+            anomaly_queryset = anomaly_queryset.filter(
+                timestamp__gte=start_datetime,
+                timestamp__lte=end_datetime
+            )
+
+        anomaly_packets = anomaly_queryset.order_by("-timestamp")[:100]
 
         for packet in anomaly_packets:
             packets.append({
@@ -452,10 +513,8 @@ def get_packet_list(request):
                 "packet_type": "anomaly",
             })
 
-    # Sort newest packets first
     packets.sort(key=lambda p: p["timestamp"], reverse=True)
 
-    # Return at most 100 packets
     packets = packets[:100]
 
     return JsonResponse({"packets": packets})

@@ -14,7 +14,6 @@
             View network traffic and investigate normal or anomaly packets.
         </p>
 
-        <!-- Packet classification filters -->
          <div class="mt-4 flex flex-wrap gap-2">
             <button
             type="button"
@@ -41,6 +40,72 @@
         </button>
     </div>
 
+        <section class="mt-5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40 p-4">
+
+            <div class="mb-3">
+                <h4 class="text-base font-semibold text-gray-900 dark:text-white">
+                    Timeline Range Search
+                </h4>
+
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                    Select a date and time range to search network traffic.
+                </p>
+            </div>
+
+            <form id="timelineSearchForm"
+                  class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-end">
+
+                <div>
+                    <label for="timelineStart"
+                           class="block mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+                        Start Date & Time
+                    </label>
+
+                    <input
+                        type="datetime-local"
+                        id="timelineStart"
+                        name="start_datetime"
+                        class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-sm text-gray-900 dark:text-white">
+                </div>
+
+                <div>
+                    <label for="timelineEnd"
+                           class="block mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+                        End Date & Time
+                    </label>
+
+                    <input
+                        type="datetime-local"
+                        id="timelineEnd"
+                        name="end_datetime"
+                        class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-sm text-gray-900 dark:text-white">
+                </div>
+
+                <div class="flex gap-2">
+
+                    <button
+                        type="submit"
+                        class="bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 py-2 rounded-md">
+                        Search
+                    </button>
+
+                    <button
+                        type="reset"
+                        class="bg-gray-600 hover:bg-gray-700 text-white font-medium px-4 py-2 rounded-md">
+                        Clear
+                    </button>
+
+                </div>
+
+            </form>
+
+            <p id="timelineSearchMessage"
+               aria-live="polite"
+               class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+                Select a start and end date/time to prepare a timeline search.
+            </p>
+
+        </section>
     </div>
 
     <div class="border-t border-gray-200 dark:border-gray-700">
@@ -72,6 +137,81 @@
     }
 
     let currentPacketFilter = 'all';
+
+    let activeTimelineStart = '';
+    let activeTimelineEnd = '';
+
+    const timelineSearchForm = document.getElementById('timelineSearchForm');
+    const timelineStart = document.getElementById('timelineStart');
+    const timelineEnd = document.getElementById('timelineEnd');
+    const timelineSearchMessage = document.getElementById('timelineSearchMessage');
+
+    timelineSearchForm.addEventListener('submit', function(event) {
+        event.preventDefault();
+
+        const startValue = timelineStart.value;
+        const endValue = timelineEnd.value;
+
+        if (!startValue || !endValue) {
+            timelineSearchMessage.textContent =
+                'Please select both a start and end date/time.';
+
+            timelineSearchMessage.className =
+                'mt-3 text-xs text-red-600 dark:text-red-400';
+
+            return;
+        }
+
+        if (new Date(startValue) > new Date(endValue)) {
+            timelineSearchMessage.textContent =
+                'End date/time must be later than or equal to start date/time.';
+
+            timelineSearchMessage.className =
+                'mt-3 text-xs text-red-600 dark:text-red-400';
+
+            return;
+        }
+
+        activeTimelineStart = startValue;
+        activeTimelineEnd = endValue;
+
+        const options = {
+            dateStyle: 'medium',
+            timeStyle: 'short'
+        };
+
+        const startDisplay = new Date(startValue).toLocaleString(
+            undefined, options
+        );
+
+        const endDisplay = new Date(endValue).toLocaleString(
+            undefined, options
+        );
+
+        timelineSearchMessage.textContent =
+            `Searching packets from ${startDisplay} to ${endDisplay}.`;
+
+        timelineSearchMessage.className =
+            'mt-3 text-xs text-blue-600 dark:text-blue-400';
+
+        fetchTrafficData();
+    });
+
+
+    timelineSearchForm.addEventListener('reset', function() {
+        activeTimelineStart = '';
+        activeTimelineEnd = '';
+
+        timelineSearchMessage.textContent =
+            'Select a start and end date/time to prepare a timeline search.';
+
+        timelineSearchMessage.className =
+            'mt-3 text-xs text-gray-500 dark:text-gray-400';
+
+        fetchTrafficData();
+    });
+
+
     
     function changePacketFilter(filter) {
     currentPacketFilter = filter;
@@ -90,7 +230,23 @@
 
     
     function fetchTrafficData() {
-        fetch("{% url 'get_packet_list' %}?type=" + currentPacketFilter)
+        const params = new URLSearchParams();
+
+        params.set('type', currentPacketFilter);
+
+        if (activeTimelineStart && activeTimelineEnd) {
+            params.set(
+                'start_datetime',
+                new Date(activeTimelineStart).toISOString()
+            );
+
+            params.set(
+                'end_datetime',
+                new Date(activeTimelineEnd).toISOString()
+            );
+        }
+
+        fetch("{% url 'get_packet_list' %}?" + params.toString())
 
             .then(response => {
                 if (!response.ok) {
@@ -151,4 +307,3 @@
     setInterval(fetchTrafficData, 5000);
 </script>
 {% endblock %}
-
