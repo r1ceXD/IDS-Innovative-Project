@@ -1,4 +1,6 @@
-import logging
+﻿import logging
+from django.conf import settings as django_settings
+from django.utils.dateparse import parse_datetime
 from django.shortcuts import render, redirect
 from django.shortcuts import get_object_or_404
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -18,10 +20,10 @@ import os
 from django.http import JsonResponse, HttpResponse
 from django.views.decorators.csrf import csrf_exempt
 import csv
-from django.db.models import Sum
+from django.db.models import Sum, Count
 from django.utils import timezone
 from datetime import timedelta
-from django.db.models.functions import TruncHour
+from django.db.models.functions import TruncHour, TruncDate
 from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
 from .models import EmailSettings
@@ -323,6 +325,183 @@ def get_csv_data(request):
         logger.error("An error occurred while processing the CSV data: %s", str(e))
         return JsonResponse({'error': 'An internal error has occurred!'}, status=500)
 
+def _get_dashboard_datetime_range(request):
+    start_value = request.GET.get("start_datetime", "").strip()
+    end_value = request.GET.get("end_datetime", "").strip()
+
+    if bool(start_value) != bool(end_value):
+        return None, None, JsonResponse(
+            {"error": "Both start and end date/time are required."},
+            status=400
+        )
+
+    if not start_value and not end_value:
+        return None, None, None
+
+    start_datetime = parse_datetime(start_value)
+    end_datetime = parse_datetime(end_value)
+
+    if start_datetime is None or end_datetime is None:
+        return None, None, JsonResponse(
+            {"error": "Invalid date/time format."},
+            status=400
+        )
+
+    if django_settings.USE_TZ:
+        if timezone.is_naive(start_datetime):
+            start_datetime = timezone.make_aware(
+                start_datetime, timezone.get_current_timezone()
+            )
+        if timezone.is_naive(end_datetime):
+            end_datetime = timezone.make_aware(
+                end_datetime, timezone.get_current_timezone()
+            )
+    else:
+        if timezone.is_aware(start_datetime):
+            start_datetime = timezone.make_naive(
+                start_datetime, timezone.get_current_timezone()
+            )
+        if timezone.is_aware(end_datetime):
+            end_datetime = timezone.make_naive(
+                end_datetime, timezone.get_current_timezone()
+            )
+
+    if end_datetime < start_datetime:
+        return None, None, JsonResponse(
+            {"error": "End date/time must not be earlier than start date/time."},
+            status=400
+        )
+
+    return start_datetime, end_datetime, None
+
+
+@require_http_methods(["GET"])
+def get_dashboard_filtered_data(request):
+    start_datetime, end_datetime, error = _get_dashboard_datetime_range(request)
+
+    if error:
+        return error
+
+    if start_datetime is None or end_datetime is None:
+        return JsonResponse(
+            {"error": "Please select both a start and end date/time."},
+            status=400
+        )
+
+    normal_qs = NormalPacket.objects.filter(
+        timestamp__range=(start_datetime, end_datetime)
+    )
+
+    anomaly_qs = AnomalyPacket.objects.filter(
+        timestamp__range=(start_datetime, end_datetime)
+    )
+
+    normal_count = normal_qs.count()
+    anomaly_count = anomaly_qs.count()
+
+    # Combine protocol and flag counts from normal and anomaly packets.
+    def get_distribution(field_name):
+        combined = {}
+
+        for queryset in (normal_qs, anomaly_qs):
+            results = (
+                queryset.values(field_name)
+                .annotate(packet_count=Count("id"))
+            )
+
+            for result in results:
+                label = result[field_name] or "Unknown"
+                combined[label] = (
+                    combined.get(label, 0) + result["packet_count"]
+                )
+
+        return dict(
+            sorted(
+                combined.items(),
+                key=lambda item: item[1],
+                reverse=True
+            )[:5]
+        )
+
+    protocol_types = get_distribution("protocol")
+    flags = get_distribution("flag")
+
+    # Group packet records by hour for the traffic chart.
+    hourly_data = {}
+
+    for packet_type, queryset in (
+        ("normal", normal_qs),
+        ("anomaly", anomaly_qs)
+    ):
+        results = (
+            queryset.annotate(hour=TruncHour("timestamp"))
+            .values("hour")
+            .annotate(packet_count=Count("id"))
+        )
+
+        for result in results:
+            hour = result["hour"]
+
+            if hour not in hourly_data:
+                hourly_data[hour] = {
+                    "normal": 0,
+                    "anomaly": 0
+                }
+
+            hourly_data[hour][packet_type] += result["packet_count"]
+
+    timeline = [
+        {
+            "timestamp": hour.isoformat(),
+            "normal": values["normal"],
+            "anomaly": values["anomaly"]
+        }
+        for hour, values in sorted(hourly_data.items())
+    ]
+
+    daily_data = {}
+
+    for packet_type, queryset in (
+        ("normal", normal_qs),
+        ("anomaly", anomaly_qs)
+    ):
+        results = (
+            queryset.annotate(day=TruncDate("timestamp"))
+            .values("day")
+            .annotate(packet_count=Count("id"))
+        )
+
+        for result in results:
+            day = result["day"]
+            date_key = day.isoformat()
+
+            if date_key not in daily_data:
+                daily_data[date_key] = {
+                    "total": 0,
+                    "normal": 0,
+                    "anomaly": 0
+                }
+
+            daily_data[date_key][packet_type] += result["packet_count"]
+            daily_data[date_key]["total"] += result["packet_count"]
+
+    daily = [
+        {
+            "date": date,
+            **values
+        }
+        for date, values in sorted(daily_data.items())
+    ]
+
+    return JsonResponse({
+        "total_packets": normal_count + anomaly_count,
+        "normal_packets": normal_count,
+        "anomaly_packets": anomaly_count,
+        "protocol_types": protocol_types,
+        "flags": flags,
+        "timeline": timeline,
+        "daily": daily
+    })
 
 @require_http_methods(["GET"])
 def get_email_settings(request):
@@ -436,19 +615,82 @@ def investigation_detail(request, packet_type, packet_id):
 
 # Incident/acknowledgement workflow
 
+
 def get_incidents(request):
     packet_type = request.GET.get("type", "all").lower()
     status = request.GET.get("status", "ALL").upper()
 
     if packet_type not in ("all", "normal", "anomaly"):
         return JsonResponse({"error": "Invalid type"}, status=400)
+
     if status != "ALL" and status not in AnomalyPacket.Status.values:
         return JsonResponse({"error": "Invalid status"}, status=400)
 
-    rows = []  # (timestamp, dict), sorted on the real datetime below
+    # Read the selected date/time range
+    start_value = request.GET.get("start_datetime", "").strip()
+    end_value = request.GET.get("end_datetime", "").strip()
 
+    if bool(start_value) != bool(end_value):
+        return JsonResponse(
+            {"error": "Both start and end date/time are required."},
+            status=400
+        )
+
+    start_datetime = None
+    end_datetime = None
+
+    # Convert the submitted values into datetime objects
+    if start_value and end_value:
+        start_datetime = parse_datetime(start_value)
+        end_datetime = parse_datetime(end_value)
+
+        if start_datetime is None or end_datetime is None:
+            return JsonResponse(
+                {"error": "Invalid date/time format."},
+                status=400
+            )
+
+        # Handle Django timezone settings
+        if django_settings.USE_TZ:
+            if timezone.is_naive(start_datetime):
+                start_datetime = timezone.make_aware(
+                    start_datetime, timezone.get_current_timezone()
+                )
+
+            if timezone.is_naive(end_datetime):
+                end_datetime = timezone.make_aware(
+                    end_datetime, timezone.get_current_timezone()
+                )
+        else:
+            if timezone.is_aware(start_datetime):
+                start_datetime = timezone.make_naive(
+                    start_datetime, timezone.get_current_timezone()
+                )
+
+            if timezone.is_aware(end_datetime):
+                end_datetime = timezone.make_naive(
+                    end_datetime, timezone.get_current_timezone()
+                )
+
+        if end_datetime < start_datetime:
+            return JsonResponse(
+                {"error": "End date/time must not be earlier than start date/time."},
+                status=400
+            )
+
+    rows = []
+
+    # Retrieve normal packets
     if packet_type in ("all", "normal"):
-        for p in NormalPacket.objects.order_by("-timestamp")[:100]:
+        normal_queryset = NormalPacket.objects.all()
+
+        if start_datetime is not None:
+            normal_queryset = normal_queryset.filter(
+                timestamp__gte=start_datetime,
+                timestamp__lte=end_datetime
+            )
+
+        for p in normal_queryset.order_by("-timestamp")[:100]:
             rows.append((p.timestamp, {
                 "id": p.id,
                 "packet_type": "normal",
@@ -459,16 +701,26 @@ def get_incidents(request):
                 "severity": None,
                 "confidence": None,
                 "timestamp": p.timestamp.isoformat(),
-                "status": "NEW",   # display only: always the blue "New" pill
+                "status": "NEW",
                 "acknowledged_at": None,
                 "resolved_at": None,
             }))
 
+    # Retrieve anomaly packets
     if packet_type in ("all", "anomaly"):
-        qs = AnomalyPacket.objects.all()
+        anomaly_queryset = AnomalyPacket.objects.all()
+
+        if start_datetime is not None:
+            anomaly_queryset = anomaly_queryset.filter(
+                timestamp__gte=start_datetime,
+                timestamp__lte=end_datetime
+            )
+
+        # Apply the status filter to the Anomaly tab
         if packet_type == "anomaly" and status != "ALL":
-            qs = qs.filter(status=status)
-        for p in qs.order_by("-timestamp")[:100]:
+            anomaly_queryset = anomaly_queryset.filter(status=status)
+
+        for p in anomaly_queryset.order_by("-timestamp")[:100]:
             rows.append((p.timestamp, {
                 "id": p.id,
                 "packet_type": "anomaly",
@@ -484,8 +736,12 @@ def get_incidents(request):
                 "resolved_at": p.resolved_at.isoformat() if p.resolved_at else None,
             }))
 
-    rows.sort(key=lambda r: r[0], reverse=True)   # newest first
-    return JsonResponse({"packets": [r[1] for r in rows[:100]]})
+    # Sort newest packets first
+    rows.sort(key=lambda r: r[0], reverse=True)
+
+    return JsonResponse({
+        "packets": [r[1] for r in rows[:100]]
+    })
 
 @require_http_methods(["POST"])
 def advance_incident(request, packet_id):

@@ -69,6 +69,52 @@
 <div class="container mx-auto px-4 py-8">
     <h1 class="text-4xl font-bold mb-8 text-white">IDS Dashboard</h1>
 
+    <div class="bg-gray-800 rounded-lg shadow-md p-6 mb-8">
+        <h2 class="text-2xl font-semibold mb-4 text-white">
+            Dashboard Date/Time Search
+        </h2>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+                <label for="dashboard-start-datetime"
+                    class="block text-sm font-medium text-gray-300 mb-2">
+                    Start Date & Time
+                </label>
+                <input type="datetime-local"
+                    id="dashboard-start-datetime"
+                    class="w-full rounded-md bg-gray-700 border border-gray-600 text-white p-3">
+            </div>
+
+            <div>
+                <label for="dashboard-end-datetime"
+                    class="block text-sm font-medium text-gray-300 mb-2">
+                    End Date & Time
+                </label>
+                <input type="datetime-local"
+                    id="dashboard-end-datetime"
+                    class="w-full rounded-md bg-gray-700 border border-gray-600 text-white p-3">
+            </div>
+        </div>
+
+        <div class="flex flex-wrap gap-3 mt-4">
+            <button type="button"
+                    id="apply-dashboard-filter"
+                    class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2 rounded-md">
+                Search
+            </button>
+
+            <button type="button"
+                    id="clear-dashboard-filter"
+                    class="bg-gray-600 hover:bg-gray-700 text-white font-semibold px-5 py-2 rounded-md">
+                Clear
+            </button>
+        </div>
+
+        <p id="dashboard-filter-message"
+        class="text-sm text-gray-300 mt-3"
+        role="status"></p>
+    </div>
+
     <div class="bg-darkBlue-800 rounded-lg shadow-md p-6 mb-8">
         <h2 class="text-2xl font-semibold mb-4 text-white">IDS Status</h2>
         <label class="switch">
@@ -208,7 +254,147 @@
 
     let historicalChart, trafficOverviewChart, protocolChart, flagChart;
     let historicalData = [];
-    const INTERVALS_PER_DAY = 144; // 10-minute intervals for 24 hours
+    const INTERVALS_PER_DAY = 144;
+    // Dashboard date/time filter state
+let activeDashboardStart = null;
+let activeDashboardEnd = null;
+
+const dashboardStartInput = document.getElementById('dashboard-start-datetime');
+const dashboardEndInput = document.getElementById('dashboard-end-datetime');
+const dashboardFilterMessage = document.getElementById('dashboard-filter-message');
+
+function applyDashboardDateFilter() {
+    const start = dashboardStartInput.value;
+    const end = dashboardEndInput.value;
+
+    if (!start || !end) {
+        dashboardFilterMessage.textContent =
+            'Please select both a start and end date/time.';
+        return;
+    }
+
+    if (new Date(end) < new Date(start)) {
+        dashboardFilterMessage.textContent =
+            'End date/time must not be earlier than start date/time.';
+        return;
+    }
+
+    activeDashboardStart = start;
+    activeDashboardEnd = end;
+
+    fetchFilteredDashboardData();
+}
+
+function fetchFilteredDashboardData() {
+    if (!activeDashboardStart || !activeDashboardEnd) {
+        return;
+    }
+
+    const params = new URLSearchParams({
+        start_datetime: new Date(activeDashboardStart).toISOString(),
+        end_datetime: new Date(activeDashboardEnd).toISOString()
+    });
+
+    fetch(`/api/dashboard-filter-data/?${params.toString()}`)
+        .then(response => {
+            if (!response.ok) {
+                return response.json().then(errorData => {
+                    throw new Error(errorData.error || 'Unable to filter dashboard data.');
+                });
+            }
+            return response.json();
+        })
+        .then(data => {
+            // Update packet statistic cards
+            totalPackets.textContent = data.total_packets || 0;
+            normalPackets.textContent = data.normal_packets || 0;
+            anomalyPackets.textContent = data.anomaly_packets || 0;
+
+            // Update Traffic Overview chart
+            updateTrafficOverviewChart(
+                data.normal_packets || 0,
+                data.anomaly_packets || 0
+            );
+
+            // Update Protocol and Flag charts
+            updateProtocolChartFromHistorical(data.protocol_types || {});
+            updateFlagChartFromHistorical(data.flags || {});
+
+            // Update historical traffic chart
+            historicalData = (data.timeline || []).map(item => ({
+                time: moment(item.timestamp),
+                normal: Number(item.normal) || 0,
+                anomaly: Number(item.anomaly) || 0
+            }));
+
+            historicalChart.options.plugins.title.text =
+                'Packets in selected date/time range';
+
+            updateHistoricalChart();
+
+            // Update calendar using the same selected date range
+            calendarStatsCache = {};
+
+            (data.daily || []).forEach(item => {
+                calendarStatsCache[item.date] = {
+                    total: item.total || 0,
+                    normal: item.normal || 0,
+                    anomaly: item.anomaly || 0
+                };
+            });
+
+            const selectedStart = new Date(activeDashboardStart);
+            currentCalendarYear = selectedStart.getFullYear();
+            currentCalendarMonth = selectedStart.getMonth() + 1;
+            activeInspectedDate = moment(selectedStart).format('YYYY-MM-DD');
+
+            renderCalendarGrid(
+                currentCalendarYear,
+                currentCalendarMonth,
+                calendarStatsCache
+            );
+
+            dashboardFilterMessage.textContent =
+                `Showing ${data.total_packets || 0} packets in the selected date/time range.`;
+
+        })
+        .catch(error => {
+            console.error('Dashboard filter error:', error);
+            dashboardFilterMessage.textContent = error.message;
+        });
+}
+
+function clearDashboardDateFilter() {
+    dashboardStartInput.value = '';
+    dashboardEndInput.value = '';
+
+    activeDashboardStart = null;
+    activeDashboardEnd = null;
+
+    dashboardFilterMessage.textContent = '';
+
+    historicalData = [];
+    const now = moment();
+
+    for (let i = 0; i < INTERVALS_PER_DAY; i++) {
+        historicalData.push({
+            time: moment(now).subtract(
+                (INTERVALS_PER_DAY - i) * 10, 'minutes'
+            ),
+            normal: 0,
+            anomaly: 0
+        });
+    }
+
+    historicalChart.options.plugins.title.text =
+        'Packets over last 24 hours';
+
+    updateHistoricalChart();
+
+    calendarStatsCache = {};
+    loadCalendarData();
+    fetchLatestData();
+}
 
     function throttle(func, limit) {
         let inThrottle;
@@ -418,18 +604,39 @@
     }
 
     function updateHistoricalChart() {
-        historicalChart.data.labels = historicalData.map(d => d.time);
-        historicalChart.data.datasets[0].data = historicalData.map(d => d.normal);
-        historicalChart.data.datasets[1].data = historicalData.map(d => d.anomaly);
+    historicalChart.data.labels = historicalData.map(d => d.time);
+    historicalChart.data.datasets[0].data = historicalData.map(d => d.normal);
+    historicalChart.data.datasets[1].data = historicalData.map(d => d.anomaly);
 
-        historicalChart.options.scales.x.min = historicalData[0].time.toDate();
-        historicalChart.options.scales.x.max = historicalData[historicalData.length - 1].time.toDate();
-
-        const maxY = Math.max(...historicalData.map(d => d.normal + d.anomaly));
-        historicalChart.options.scales.y.max = maxY > 0 ? maxY * 1.1 : 100;
-
+    // Handle a date range with no packet records
+    if (historicalData.length === 0) {
+        historicalChart.options.scales.x.min = undefined;
+        historicalChart.options.scales.x.max = undefined;
+        historicalChart.options.scales.y.max = 100;
         historicalChart.update();
+        return;
     }
+
+    let chartStart = historicalData[0].time.clone();
+    let chartEnd = historicalData[historicalData.length - 1].time.clone();
+
+    // Give a single data point some space on the time axis
+    if (chartStart.isSame(chartEnd)) {
+        chartStart.subtract(30, 'minutes');
+        chartEnd.add(30, 'minutes');
+    }
+
+    historicalChart.options.scales.x.min = chartStart.toDate();
+    historicalChart.options.scales.x.max = chartEnd.toDate();
+
+    const maxY = Math.max(
+        ...historicalData.map(d => d.normal + d.anomaly)
+    );
+
+    historicalChart.options.scales.y.max = maxY > 0 ? maxY * 1.1 : 100;
+
+    historicalChart.update();
+}
 
     function updateTrafficOverviewChart(normalCount, anomalyCount) {
         trafficOverviewChart.data.datasets[0].data = [normalCount, anomalyCount];
@@ -562,6 +769,10 @@
     }
 
     function fetchLatestData() {
+        if (activeDashboardStart && activeDashboardEnd) {
+            fetchFilteredDashboardData();
+            return;
+        }
         Promise.all([
             fetch('/api/traffic-data/').then(response => response.json()),
             fetch('/api/get-csv-data/').then(response => response.json())
@@ -683,6 +894,11 @@
     }
 
     function initializeDashboard() {
+        document.getElementById('apply-dashboard-filter')
+            .addEventListener('click', applyDashboardDateFilter);
+
+        document.getElementById('clear-dashboard-filter')
+            .addEventListener('click', clearDashboardDateFilter);
         updateIDSStatus();
         initializeHistoricalChart();
         initializeOtherCharts();

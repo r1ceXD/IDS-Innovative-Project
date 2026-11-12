@@ -276,6 +276,7 @@ class IntrusionDetectionSystem:
                 "destination_ip": dst_ip,
                 "protocol": str(features.get("protocol_type", "unknown")),
                 "service": str(features.get("service", "")),
+                "flag": str(features.get("flag") or ""),
                 "duration": float(features.get("duration", 0)),
                 "src_bytes": int(features.get("src_bytes", 0)),
                 "dst_bytes": int(features.get("dst_bytes", 0)),

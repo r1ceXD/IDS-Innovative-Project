@@ -12,6 +12,7 @@ urlpatterns = [
     path('api/ids-status/', views.get_ids_status, name='get_ids_status'),
     path('api/toggle-ids/', views.toggle_ids, name='toggle_ids'),
     path('api/traffic-data/', views.get_traffic_data, name='get_traffic_data'),
+    path('api/dashboard-filter-data/', views.get_dashboard_filtered_data, name='get_dashboard_filtered_data'),
     path('api/historical-data/', views.get_historical_data, name='get_historical_data'),
     path('api/get-logs/', views.get_logs, name='get_logs'),
     path('api/get-traffic-data-csv/', views.get_traffic_data_csv, name='get_traffic_data_csv'),
