@@ -20,6 +20,7 @@ from django.utils import timezone
 from datetime import timedelta
 import os
 from django.http import JsonResponse, HttpResponse
+from django.http import FileResponse, Http404
 from django.views.decorators.csrf import csrf_exempt
 import csv
 from django.db.models import Sum, Count
@@ -727,13 +728,21 @@ def investigation_detail(request, packet_type, packet_id):
         classification = "Anomaly"
 
     else:
-        from django.http import Http404
         raise Http404("Invalid packet type")
 
     return render(request, "ids_app/investigation_detail.html", {
         "packet": packet,
         "classification": classification,
     })
+
+# Export functionality
+
+
+def export_traffic_csv(request):
+    csv_path = os.path.join(django_settings.BASE_DIR, "..", "traffic_data.csv")
+    if not os.path.exists(csv_path):
+        raise Http404("Traffic data file not found.")
+    return FileResponse(open(csv_path, "rb"), as_attachment=True, filename="traffic_data.csv")
 
 # Incident/acknowledgement workflow
 
