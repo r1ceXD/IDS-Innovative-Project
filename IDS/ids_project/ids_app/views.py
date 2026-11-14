@@ -667,26 +667,42 @@ def toggle_ids(request):
     status, created = IDSStatus.objects.get_or_create(
         pk=1, defaults={'is_active': False})
 
+    # Decide from the REAL running state (same check get_ids_status uses),
+    # not the database flag, so the toggle and the status poll can never disagree.
+    is_running = (
+        ids_instance is not None
+        and ids_thread is not None
+        and ids_thread.is_alive()
+        and ids_instance.is_running()
+    )
+
     try:
-        if not status.is_active:
+        if not is_running:
             logger.info("Activating IDS")
             if not ids_instance:
                 settings = IDSSettings.get_settings()
                 ids_instance = IntrusionDetectionSystem(
                     os.path.join(MODELS_DIR, "NSL-KDD-RF-model.joblib"),
                     os.path.join(MODELS_DIR, "feature_names.pkl"),
-                interface="Wi-Fi",
-                detect_internal=settings.detect_internal
-            )
-            if not ids_thread or not ids_thread.is_alive():
-                ids_thread = threading.Thread(
-                    target=ids_instance.start_detection)
-                ids_thread.start()
+                    interface="Wi-Fi",
+                    detect_internal=settings.detect_internal
+                )
+
+            # Make sure a previous capture thread has fully finished
+            if ids_thread is not None and ids_thread.is_alive():
+                ids_thread.join(timeout=5)
+            if ids_thread is not None and ids_thread.is_alive():
+                return JsonResponse(
+                    {'error': 'The previous capture is still shutting down. Please try again.'},
+                    status=409)
+
+            ids_thread = threading.Thread(
+                target=ids_instance.start_detection, daemon=True)
+            ids_thread.start()
             status.is_active = True
         else:
             logger.info("Deactivating IDS")
-            if ids_instance:
-                ids_instance.stop_detection()
+            ids_instance.stop_detection()
             status.is_active = False
 
         status.save()

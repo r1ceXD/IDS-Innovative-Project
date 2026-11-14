@@ -72,6 +72,8 @@ class IntrusionDetectionSystem:
         self.email_alert_retry_seconds = 60
         self.last_successful_email_alert = 0.0
         self.last_email_attempt = 0.0
+        self._stop_lock = threading.Lock()
+        self._stopped = True
 
         try:
             self.email_settings = EmailSettings.objects.get(pk=1)
@@ -97,34 +99,57 @@ class IntrusionDetectionSystem:
     def start_detection(self, duration=None):
         self.logger.info(f"Starting Intrusion Detection System on interface: {self.interface}")
         self.is_active = True
+        self._stopped = False
         self.start_time = time.time()
         self.stop_flag.clear()
-        self.processing_thread = threading.Thread(target=self.process_buffer)
+        self.processing_thread = threading.Thread(target=self.process_buffer, daemon=True)
         self.processing_thread.start()
 
+        sniffer = None
         try:
-            scapy.sniff(
+            sniffer = scapy.AsyncSniffer(
                 iface=self.interface,
                 prn=self.capture_packet,
                 store=False,
-                timeout=duration,
-                stop_filter=lambda packet: self.stop_flag.is_set()
-                )
+            )
+            sniffer.start()
+
+            deadline = time.time() + duration if duration else None
+            while not self.stop_flag.is_set():
+                if deadline is not None and time.time() >= deadline:
+                    break
+                if not sniffer.thread.is_alive():
+                    exc = getattr(sniffer, "exception", None)
+                    if exc:
+                        self.logger.error(f"Packet capture stopped unexpectedly: {exc}")
+                    break
+                time.sleep(0.2)
         except KeyboardInterrupt:
-            self.logger.info(
-                "Stopping packet capture due to KeyboardInterrupt")
+            self.logger.info("Stopping packet capture due to KeyboardInterrupt")
         except Exception as e:
             self.logger.error(f"Unexpected error in packet capture: {str(e)}")
             self.logger.error(traceback.format_exc())
         finally:
+            if sniffer is not None:
+                try:
+                    sniffer.stop()
+                except Exception:
+                    pass  # already stopped
             self.stop_detection()
 
     def stop_detection(self):
+        # Safe to call more than once (toggle button AND the capture thread's finally)
+        with self._stop_lock:
+            if self._stopped:
+                return
+            self._stopped = True
+
         self.logger.info("Stopping Intrusion Detection System")
         self.is_active = False
         self.stop_flag.set()
-        if self.processing_thread:
-            self.processing_thread.join()
+        t = self.processing_thread
+        if t and t is not threading.current_thread():
+            t.join(timeout=10)
         self.logger.info("Intrusion Detection System stopped")
         self.log_performance_metrics()
 
