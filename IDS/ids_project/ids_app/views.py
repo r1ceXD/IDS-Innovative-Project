@@ -121,27 +121,26 @@ def verify_view(request):
     data = request.session.get('otp')
     if not data:
         return redirect('login')
-    # If the code expires, then redirect to login page
-    if time.time() > data['exp']:
-        request.session.pop('otp', None)
-        request.session['login_notice'] = 'Code expired. Please log in again.'
-        return redirect('login')
     notice = request.session.pop('verify_notice', None)
     error = None
-    if request.method == 'POST':
-        # If the number of tries exceeds the maximum, redirect to login page
+    # If the code has expired, it will ask for a resend
+    expired = time.time() > data['exp']
+    if expired:
+        error = 'Code has expired, please request a resend'
+    elif request.method == 'POST':
+        # If the number of tries exceeds the five, then it will redirect to login page
         if data['tries'] >= OTP_MAX_TRIES:
             request.session.pop('otp', None)
-            request.session['login_notice'] = 'Too many wrong codes. Please log in again.'
+            request.session['login_notice'] = 'You entered too many wrong codes. Please log in again.'
             return redirect('login')
         code = request.POST.get('code', '').strip()
-        # Compares the code entered with the given code (hashed) and if correct, the user will be logged in
+        # Compares the code entered with the given code (hashed) and log the user in if it matches
         if constant_time_compare(otp_hash(code), data['hash']):
             user = get_user_model().objects.get(pk=data['uid'])
             request.session.pop('otp', None)
             login(request, user, backend='django.contrib.auth.backends.ModelBackend')
             return redirect('dashboard')
-        # Wrong code will add to the counter
+        # Each wrong code entered will add to the counter
         data['tries'] += 1
         request.session['otp'] = data
         error = 'Incorrect code'
