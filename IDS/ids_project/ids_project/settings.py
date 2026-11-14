@@ -59,12 +59,14 @@ WSGI_APPLICATION = 'ids_project.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.mysql',
-        'NAME': 'login_db',
-        'USER': 'ids_id',
-        'PASSWORD': os.environ.get('IDS_DB_PASSWORD', 'ids_admin_id'),
+        'NAME': 'ids_project_db',
+        'USER': 'ids_user',
+        'PASSWORD': os.environ.get('IDS_DB_PASSWORD', ''),
         'HOST': '127.0.0.1',
-        'PORT': '3306',
-        'OPTIONS': {'charset': 'utf8mb4'},
+        'PORT': os.environ.get('IDS_DB_PORT', '3306'),
+        'OPTIONS': {
+            'charset': 'utf8mb4',
+        },
     }
 }
 

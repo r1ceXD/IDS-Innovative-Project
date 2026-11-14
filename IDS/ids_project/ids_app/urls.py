@@ -12,9 +12,11 @@ urlpatterns = [
     path('traffic/', ensure_csrf_cookie(views.traffic), name='traffic'),
     path('settings/', ensure_csrf_cookie(views.settings), name='settings'),
     path('api/get-ids-settings/', views.get_ids_settings, name='get_ids_settings'),
+    path('api/update-ids-settings/', views.update_ids_settings, name='update_ids_settings'),
     path('api/ids-status/', views.get_ids_status, name='get_ids_status'),
     path('api/toggle-ids/', views.toggle_ids, name='toggle_ids'),
     path('api/traffic-data/', views.get_traffic_data, name='get_traffic_data'),
+    path('api/dashboard-filter-data/', views.get_dashboard_filtered_data, name='get_dashboard_filtered_data'),
     path('api/historical-data/', views.get_historical_data, name='get_historical_data'),
     path('api/get-logs/', views.get_logs, name='get_logs'),
     path('api/get-traffic-data-csv/', views.get_traffic_data_csv, name='get_traffic_data_csv'),
@@ -27,5 +29,12 @@ urlpatterns = [
     path('api/set-interface/', views.set_interface, name='set_interface'),
     path('api/get-current-interface/', views.get_current_interface, name='get_current_interface'),
     path('api/get-email-settings/', views.get_email_settings, name='get_email_settings'),
-    path('api/update-email-settings/', views.update_email_settings, name='update_email_settings')
+    path('api/update-email-settings/', views.update_email_settings, name='update_email_settings'),
+    path('api/get-calendar-data/', views.get_calendar_data, name='get_calendar_data'),
+   # Detailed Investigation Function
+    path('investigation/<str:packet_type>/<int:packet_id>/', views.investigation_detail, name='investigation_detail'),
+   # Incident/acknowledgement
+    path('api/get-incidents/', views.get_incidents, name='get_incidents'),
+    path('api/incidents/<int:packet_id>/advance/', views.advance_incident, name='advance_incident'),
+    path('api/incidents/normal/<int:packet_id>/flag/', views.flag_normal_packet, name='flag_normal_packet'),
 ]

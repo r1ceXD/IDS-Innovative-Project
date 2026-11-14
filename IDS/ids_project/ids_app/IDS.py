@@ -12,13 +12,14 @@ from sklearn.preprocessing import StandardScaler
 from collections import deque, Counter
 import threading
 import smtplib
+import ssl
 import psutil
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 import csv
-import os 
+import os
 import traceback
-from .models import EmailSettings
+from .models import EmailSettings, NormalPacket, AnomalyPacket
 from django.core.exceptions import ObjectDoesNotExist
 
 # Absolute paths for important files
@@ -64,7 +65,14 @@ class IntrusionDetectionSystem:
         self.packet_count_peroid = 0
         self.normal_count_period = 0
         self.anomaly_count_period = 0
-        
+        self.anomaly_timestamps = deque()
+        self.email_alert_threshold = 50
+        self.email_alert_window_seconds = 600
+        self.email_alert_cooldown_seconds = 600
+        self.email_alert_retry_seconds = 60
+        self.last_successful_email_alert = 0.0
+        self.last_email_attempt = 0.0
+
         try:
             self.email_settings = EmailSettings.objects.get(pk=1)
         except ObjectDoesNotExist:
@@ -84,7 +92,7 @@ class IntrusionDetectionSystem:
     def set_interface(self, interface):
         self.interface = interface
         self.feature_extractor = NetworkFeatureExtractor(self.interface)
-    
+
 
     def start_detection(self, duration=None):
         self.logger.info(f"Starting Intrusion Detection System on interface: {self.interface}")
@@ -95,8 +103,13 @@ class IntrusionDetectionSystem:
         self.processing_thread.start()
 
         try:
-            scapy.sniff(iface=self.interface,
-                        prn=self.capture_packet, store=0, timeout=duration)
+            scapy.sniff(
+                iface=self.interface,
+                prn=self.capture_packet,
+                store=False,
+                timeout=duration,
+                stop_filter=lambda packet: self.stop_flag.is_set()
+                )
         except KeyboardInterrupt:
             self.logger.info(
                 "Stopping packet capture due to KeyboardInterrupt")
@@ -190,7 +203,17 @@ class IntrusionDetectionSystem:
                 prediction = self.model.predict(df_input)[0]
                 probabilities = self.model.predict_proba(df_input)[0]
 
-                self.save_to_csv(features, prediction)
+                # Get the confidence for the predicted class
+                if prediction == "anomaly":
+                    confidence = probabilities[self.anomaly_index]
+                else:
+                    confidence = probabilities[self.normal_index]
+
+                # Save detected packet into MariaDB
+                saved_packet = self.save_packet_to_database(packet, features, prediction, confidence)
+
+                self.save_to_csv(features, prediction, saved_packet.id if saved_packet else "")
+
 
                 with self.buffer_lock:  # Use a lock to ensure atomic updates
                     self.packet_count += 1
@@ -204,6 +227,8 @@ class IntrusionDetectionSystem:
                         self.normal_count += 1
                         self.log_normal(packet, features,
                                         probabilities[self.normal_index])
+                if prediction == "anomaly":
+                    self.check_email_alert()
 
         except Exception as e:
             self.logger.error(f"Error processing packet: {str(e)}")
@@ -222,7 +247,7 @@ class IntrusionDetectionSystem:
                 aligned_data[col] = sample_data[col]
 
         return aligned_data
-    
+
 
     def log_intrusion(self, packet, features, probability):
         src_ip = packet[IP].src if IP in packet else "Unknown"
@@ -240,6 +265,45 @@ class IntrusionDetectionSystem:
 
         self.logger.warning(log_message)
         self.anomaly_sources[src_ip] += 1
+
+    def save_packet_to_database(self, packet, features, prediction, confidence):
+        try:
+            src_ip = packet[IP].src if IP in packet else "0.0.0.0"
+            dst_ip = packet[IP].dst if IP in packet else "0.0.0.0"
+
+            packet_data = {
+                "source_ip": src_ip,
+                "destination_ip": dst_ip,
+                "protocol": str(features.get("protocol_type", "unknown")),
+                "service": str(features.get("service", "")),
+                "flag": str(features.get("flag") or ""),
+                "duration": float(features.get("duration", 0)),
+                "src_bytes": int(features.get("src_bytes", 0)),
+                "dst_bytes": int(features.get("dst_bytes", 0)),
+            }
+
+            if prediction == "anomaly":
+                severity = (
+                    "HIGH" if confidence > 0.8
+                    else "MEDIUM" if confidence > 0.6
+                    else "LOW"
+                )
+
+                return AnomalyPacket.objects.create(
+                    **packet_data,
+                    severity=severity,
+                    confidence=float(confidence)
+                )
+
+            elif prediction == "normal":
+                return NormalPacket.objects.create(**packet_data)
+
+        except Exception:
+            self.logger.error(
+                "Error saving packet to MariaDB: %s",
+                traceback.format_exc()
+            )
+            return None
 
     def log_normal(self, packet, features, probability):
         src_ip = packet[IP].src if IP in packet else "Unknown"
@@ -279,11 +343,56 @@ class IntrusionDetectionSystem:
         self.logger.info(f"Normal packets: {self.normal_count}")
         self.logger.info(f"Anomaly packets: {self.anomaly_count}")
 
+    def check_email_alert(self):
+        current_time = time.monotonic()
+
+        # Remove anomalies older than 10 minutes
+        while (
+            self.anomaly_timestamps
+            and current_time - self.anomaly_timestamps[0]
+            > self.email_alert_window_seconds
+        ):
+            self.anomaly_timestamps.popleft()
+
+        # Record the current anomaly
+        self.anomaly_timestamps.append(current_time)
+
+        # Only alert when more than 50 anomalies are detected
+        if len(self.anomaly_timestamps) <= self.email_alert_threshold:
+            return
+
+        # Prevent repeated alerts within 10 minutes
+        if (
+            self.last_successful_email_alert
+            and current_time - self.last_successful_email_alert
+            < self.email_alert_cooldown_seconds
+        ):
+            return
+
+        # Wait at least 60 seconds after a failed attempt
+        if (
+            self.last_email_attempt
+            and current_time - self.last_email_attempt
+            < self.email_alert_retry_seconds
+        ):
+            return
+
+        self.last_email_attempt = current_time
+
+        message = (
+            "More than 50 suspicious packets were detected "
+            "within the last 10 minutes.<br><br>"
+            f"Time detected: <b>{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</b>"
+        )
+
+        if self.send_alert(message):
+            self.last_successful_email_alert = current_time
+
     def send_alert(self, message):
         if not self.email_settings:
             self.logger.warning("Email settings not configured. Alert not sent.")
-            return
-        
+            return False
+
         msg = MIMEMultipart()
         msg['From'] = self.email_settings.email_sender
         msg['To'] = self.email_settings.email_recipient
@@ -291,9 +400,55 @@ class IntrusionDetectionSystem:
 
         html_content = """
         <html>
-        <head></head>
-        <body>
-            <p>{}</p>
+        <body style="font-family: Arial, sans-serif; background-color: #f4f6f8; padding: 20px;">
+
+            <div style="max-width: 600px; margin: auto; background-color: #ffffff;
+                        border: 1px solid #dddddd; border-radius: 8px; overflow: hidden;">
+
+                <div style="background-color: #263445; color: white; padding: 20px;">
+                    <h2 style="margin: 0;">IDS Security Notification</h2>
+                    <p style="margin: 8px 0 0;">INTRUSION DETECTION SYSTEM</p>
+                </div>
+
+                <div style="padding: 25px;">
+
+                    <h2 style="color: #c0392b;">
+                        Suspicious Network Activity Detected
+                    </h2>
+
+                    <p style="color: #444444; line-height: 1.6;">
+                        The IDS has detected an unusually high volume of suspicious
+                        network packets. Please review the following alert information.
+                    </p>
+
+                    <div style="background-color: #f8f9fa; padding: 18px;
+                                border-left: 4px solid #c0392b; margin: 20px 0;">
+
+                        <h3>Alert Details</h3>
+                        <p>{}</p>
+
+                    </div>
+
+                    <h3 style="color: #263445;">Recommended Action</h3>
+
+                    <ul style="color: #444444; line-height: 1.8;">
+                        <li>Review the detected network traffic.</li>
+                        <li>Investigate the suspicious activity.</li>
+                        <li>Take appropriate action if a potential threat is confirmed.</li>
+                    </ul>
+
+                </div>
+
+                <div style="background-color: #f4f6f8; padding: 15px;
+                            text-align: center; color: #777777; font-size: 12px;">
+
+                    This is an automatically generated notification from the IDS.
+                    Please do not reply to this email.
+
+                </div>
+
+            </div>
+
         </body>
         </html>
         """.format(message.replace('\n', '<br>'))
@@ -301,17 +456,30 @@ class IntrusionDetectionSystem:
         msg.attach(MIMEText(html_content, 'html'))
 
         try:
-            with smtplib.SMTP(self.email_settings.smtp_server, self.email_settings.smtp_port) as server:
-                server.starttls()
-                server.login(self.email_settings.email_sender, self.email_settings.email_password)
-                server.send_message(msg)
-                self.logger.info("Alert email sent successfully")
+            smtp_server = self.email_settings.smtp_server
+            smtp_port = int(self.email_settings.smtp_port)
+            context = ssl.create_default_context()
+
+            if smtp_port == 465:
+                with smtplib.SMTP_SSL(smtp_server, smtp_port, context=context, timeout=15) as server:
+                    server.login(self.email_settings.email_sender, self.email_settings.email_password)
+                    server.send_message(msg)
+            else:
+                with smtplib.SMTP(smtp_server, smtp_port, timeout=15) as server:
+                    server.starttls(context=context)
+                    server.login(self.email_settings.email_sender, self.email_settings.email_password)
+                    server.send_message(msg)
+
+            self.logger.info("Alert email sent successfully")
+            return True
         except Exception as e:
             self.logger.error(f"Failed to send alert email: {str(e)}")
             self.logger.error(traceback.format_exc())
+            return False
 
     def initialize_csv(self):
         header = [
+            "packet_id",
             "duration", "protocol_type", "service", "flag", "src_bytes", "dst_bytes",
             "land", "wrong_fragment", "urgent", "hot", "num_failed_logins", "logged_in",
             "num_compromised", "root_shell", "su_attempted", "num_root",
@@ -323,12 +491,15 @@ class IntrusionDetectionSystem:
             "dst_host_srv_diff_host_rate", "dst_host_serror_rate", "dst_host_srv_serror_rate",
             "dst_host_rerror_rate", "dst_host_srv_rerror_rate", "class"
         ]
-        with open(self.csv_output, 'w', newline='') as csvfile:
-            writer = csv.writer(csvfile)
-            writer.writerow(header)
 
-    def save_to_csv(self, features, prediction):
+        if not os.path.exists(self.csv_output) or os.path.getsize(self.csv_output) == 0:
+            with open(self.csv_output, 'w', newline='') as csvfile:
+                writer = csv.writer(csvfile)
+                writer.writerow(header)
+
+    def save_to_csv(self, features, prediction, packet_id=""):
         row = [
+            packet_id,
             features.get('duration', 0),
             features.get('protocol_type', ''),
             features.get('service', ''),
