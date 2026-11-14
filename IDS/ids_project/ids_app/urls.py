@@ -3,6 +3,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from . import views
 
 urlpatterns = [
+    path('export-traffic-csv/', views.export_traffic_csv, name='export_traffic_csv'),
     path('', ensure_csrf_cookie(views.login_view), name='login'),
     path('verify/', ensure_csrf_cookie(views.verify_view), name='verify'),
     path('verify/resend/', views.resend_view, name='resend'),
